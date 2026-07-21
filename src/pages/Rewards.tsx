@@ -171,20 +171,20 @@ function RewardForm({
           placeholder="Title"
           value={title}
           onChange={(e) => setTitle(e.target.value)}
-          className="w-full rounded-lg border border-slate-300 bg-transparent px-3 py-2 dark:border-slate-700"
+          className="w-full rounded-lg border border-slate-300 bg-white dark:bg-slate-900 px-3 py-2 dark:border-slate-700"
         />
         <textarea
           placeholder="Description (optional)"
           value={description}
           onChange={(e) => setDescription(e.target.value)}
-          className="w-full rounded-lg border border-slate-300 bg-transparent px-3 py-2 dark:border-slate-700"
+          className="w-full rounded-lg border border-slate-300 bg-white dark:bg-slate-900 px-3 py-2 dark:border-slate-700"
         />
         <input
           type="number"
           min={0}
           value={cost}
           onChange={(e) => setCost(Number(e.target.value))}
-          className="w-full rounded-lg border border-slate-300 bg-transparent px-3 py-2 dark:border-slate-700"
+          className="w-full rounded-lg border border-slate-300 bg-white dark:bg-slate-900 px-3 py-2 dark:border-slate-700"
         />
         <div className="flex gap-2 pt-2">
           <button type="button" onClick={onCancel} className="flex-1 rounded-lg border border-slate-300 py-2 text-sm dark:border-slate-700">

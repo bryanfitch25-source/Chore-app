@@ -119,13 +119,13 @@ export function Settings() {
               placeholder="Name"
               value={form.name}
               onChange={(e) => setForm({ ...form, name: e.target.value })}
-              className="w-full rounded-lg border border-slate-300 bg-transparent px-3 py-2 dark:border-slate-700"
+              className="w-full rounded-lg border border-slate-300 bg-white dark:bg-slate-900 px-3 py-2 dark:border-slate-700"
             />
             <div className="flex gap-2">
               <select
                 value={form.role}
                 onChange={(e) => setForm({ ...form, role: e.target.value as 'parent' | 'child' })}
-                className="flex-1 rounded-lg border border-slate-300 bg-transparent px-3 py-2 dark:border-slate-700"
+                className="flex-1 rounded-lg border border-slate-300 bg-white dark:bg-slate-900 px-3 py-2 dark:border-slate-700"
               >
                 <option value="child">Kid</option>
                 <option value="parent">Parent</option>
@@ -133,7 +133,7 @@ export function Settings() {
               <select
                 value={form.avatar}
                 onChange={(e) => setForm({ ...form, avatar: e.target.value })}
-                className="rounded-lg border border-slate-300 bg-transparent px-3 py-2 dark:border-slate-700"
+                className="rounded-lg border border-slate-300 bg-white dark:bg-slate-900 px-3 py-2 dark:border-slate-700"
               >
                 {AVATAR_OPTIONS.map((a) => (
                   <option key={a} value={a}>

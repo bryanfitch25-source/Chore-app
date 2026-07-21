@@ -36,7 +36,7 @@ export function PinModal({ onClose, onSuccess }: { onClose: () => void; onSucces
           }}
           className={`w-full rounded-lg border px-3 py-2 text-center text-xl tracking-widest outline-none ${
             error ? 'border-rose-400' : 'border-slate-300 dark:border-slate-700'
-          } bg-transparent`}
+          } bg-white dark:bg-slate-900`}
         />
         {error && <p className="mt-2 text-sm text-rose-500">Incorrect PIN, try again.</p>}
         <div className="mt-4 flex gap-2">

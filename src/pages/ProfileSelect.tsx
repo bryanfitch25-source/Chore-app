@@ -64,13 +64,13 @@ export function ProfileSelect() {
             placeholder="Name"
             value={name}
             onChange={(e) => setName(e.target.value)}
-            className="w-full rounded-lg border border-slate-300 bg-transparent px-3 py-2 dark:border-slate-700"
+            className="w-full rounded-lg border border-slate-300 bg-white dark:bg-slate-900 px-3 py-2 dark:border-slate-700"
           />
           <div className="flex gap-2">
             <select
               value={role}
               onChange={(e) => setRole(e.target.value as 'parent' | 'child')}
-              className="flex-1 rounded-lg border border-slate-300 bg-transparent px-3 py-2 dark:border-slate-700"
+              className="flex-1 rounded-lg border border-slate-300 bg-white dark:bg-slate-900 px-3 py-2 dark:border-slate-700"
             >
               <option value="child">Kid</option>
               <option value="parent">Parent</option>
@@ -78,7 +78,7 @@ export function ProfileSelect() {
             <select
               value={avatar}
               onChange={(e) => setAvatar(e.target.value)}
-              className="rounded-lg border border-slate-300 bg-transparent px-3 py-2 dark:border-slate-700"
+              className="rounded-lg border border-slate-300 bg-white dark:bg-slate-900 px-3 py-2 dark:border-slate-700"
             >
               {AVATAR_OPTIONS.map((a) => (
                 <option key={a} value={a}>

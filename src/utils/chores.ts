@@ -71,3 +71,37 @@ export function pointsEarnedOn(memberId: string, dateStr: string, completions: C
 export function sortLeaderboard(members: Member[]): Member[] {
   return [...members].sort((a, b) => b.points - a.points)
 }
+
+const REMINDER_LEAD_MS = 30 * 60 * 1000 // remind 30 minutes before the due time
+
+/** Absolute deadline (ms since epoch) for a chore due on dateStr, or null if it has no due time. */
+export function dueAtFor(chore: Chore, dateStr: string): number | null {
+  if (!chore.dueTime) return null
+  const [h, m] = chore.dueTime.split(':').map(Number)
+  const d = new Date(`${dateStr}T00:00:00`)
+  d.setHours(h, m, 0, 0)
+  return d.getTime()
+}
+
+/** The reminder (30 min before) and due/overdue timestamps for a chore's occurrence on dateStr. */
+export function notificationWindowsFor(
+  chore: Chore,
+  dateStr: string,
+): { reminderAt: number; dueAt: number } | null {
+  const dueAt = dueAtFor(chore, dateStr)
+  if (dueAt === null) return null
+  return { reminderAt: dueAt - REMINDER_LEAD_MS, dueAt }
+}
+
+/** Points actually awarded for completing a chore at completedAt, applying the late penalty (floored at 0). */
+export function awardedPoints(chore: Chore, completedAt: number, dateStr: string): number {
+  const dueAt = dueAtFor(chore, dateStr)
+  if (dueAt === null || completedAt <= dueAt || !chore.penaltyAmount || !chore.penaltyUnit) {
+    return chore.points
+  }
+  const lateMs = completedAt - dueAt
+  const unitMs = chore.penaltyUnit === 'hour' ? 60 * 60 * 1000 : 24 * 60 * 60 * 1000
+  const unitsLate = Math.ceil(lateMs / unitMs)
+  const penalty = unitsLate * chore.penaltyAmount
+  return Math.max(0, chore.points - penalty)
+}

@@ -30,6 +30,9 @@ type FormState = {
   days: number[]
   date: string
   requiresApproval: boolean
+  dueTime: string // '' = no due time
+  penaltyAmount: number
+  penaltyUnit: 'hour' | 'day'
 }
 
 const emptyForm: FormState = {
@@ -41,6 +44,16 @@ const emptyForm: FormState = {
   days: [1, 2, 3, 4, 5],
   date: new Date().toISOString().slice(0, 10),
   requiresApproval: false,
+  dueTime: '',
+  penaltyAmount: 1,
+  penaltyUnit: 'hour',
+}
+
+function formatTime(hhmm: string): string {
+  const [h, m] = hhmm.split(':').map(Number)
+  const period = h < 12 ? 'AM' : 'PM'
+  const hour12 = h % 12 === 0 ? 12 : h % 12
+  return `${hour12}:${String(m).padStart(2, '0')} ${period}`
 }
 
 export function Chores() {
@@ -64,6 +77,9 @@ export function Chores() {
       days: chore.frequency.type === 'weekly' ? chore.frequency.days : [1, 2, 3, 4, 5],
       date: chore.frequency.type === 'once' ? chore.frequency.date : new Date().toISOString().slice(0, 10),
       requiresApproval: chore.requiresApproval,
+      dueTime: chore.dueTime ?? '',
+      penaltyAmount: chore.penaltyAmount ?? 1,
+      penaltyUnit: chore.penaltyUnit ?? 'hour',
     })
     setEditing(chore)
   }
@@ -88,6 +104,9 @@ export function Chores() {
       frequency,
       active: true,
       requiresApproval: form.requiresApproval,
+      dueTime: form.dueTime || null,
+      penaltyAmount: form.dueTime ? Number(form.penaltyAmount) || 0 : null,
+      penaltyUnit: form.dueTime ? form.penaltyUnit : null,
     }
 
     const wasNew = editing === 'new'
@@ -148,6 +167,8 @@ export function Chores() {
                     'Anyone'
                   )}
                   {chore.requiresApproval ? ' · needs approval' : ''}
+                  {chore.dueTime ? ` · due by ${formatTime(chore.dueTime)}` : ''}
+                  {chore.dueTime && chore.penaltyAmount ? ` · -${chore.penaltyAmount}pt/${chore.penaltyUnit} late` : ''}
                 </p>
               </div>
               {isParent && (
@@ -283,6 +304,51 @@ export function Chores() {
               />
               Needs parent approval before points are awarded
             </label>
+
+            <div className="space-y-2 rounded-lg border border-slate-200 p-3 dark:border-slate-700">
+              <label className="flex items-center justify-between text-sm">
+                <span>Due by a specific time</span>
+                <input
+                  type="time"
+                  value={form.dueTime}
+                  onChange={(e) => setForm({ ...form, dueTime: e.target.value })}
+                  className="rounded-lg border border-slate-300 bg-white px-2 py-1 dark:border-slate-700 dark:bg-slate-900"
+                />
+              </label>
+              {form.dueTime && (
+                <>
+                  <p className="text-xs text-slate-500">
+                    Late penalty — points are docked if it's completed after {formatTime(form.dueTime)}
+                  </p>
+                  <div className="flex items-center gap-2 text-sm">
+                    <span>-</span>
+                    <input
+                      type="number"
+                      min={0}
+                      value={form.penaltyAmount}
+                      onChange={(e) => setForm({ ...form, penaltyAmount: Number(e.target.value) })}
+                      className="w-16 rounded-lg border border-slate-300 bg-white px-2 py-1 dark:border-slate-700 dark:bg-slate-900"
+                    />
+                    <span>pts per</span>
+                    <select
+                      value={form.penaltyUnit}
+                      onChange={(e) => setForm({ ...form, penaltyUnit: e.target.value as 'hour' | 'day' })}
+                      className="rounded-lg border border-slate-300 bg-white px-2 py-1 dark:border-slate-700 dark:bg-slate-900"
+                    >
+                      <option value="hour">hour late</option>
+                      <option value="day">day late</option>
+                    </select>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setForm({ ...form, dueTime: '' })}
+                    className="text-xs font-medium text-indigo-600 dark:text-indigo-400"
+                  >
+                    Remove due time
+                  </button>
+                </>
+              )}
+            </div>
 
             <div className="flex gap-2 pt-2">
               <button

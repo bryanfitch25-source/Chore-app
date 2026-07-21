@@ -1,14 +1,57 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useApp } from '../context/AppContext'
 import { PinModal } from '../components/PinModal'
 import { useAdminAction } from '../hooks/useAdminAction'
+import { getCurrentPushSubscription } from '../lib/push'
 import { colorFor, COLOR_OPTIONS } from '../utils/colors'
-import { Pencil, Plus, Trash2 } from 'lucide-react'
+import { Bell, BellOff, Pencil, Plus, Trash2 } from 'lucide-react'
 import type { Member } from '../types'
 
 const AVATAR_OPTIONS = ['🧑', '👦', '👧', '👩', '🧔', '👨', '🧓', '🐶', '🐱', '🦸']
 
 type FormState = { name: string; role: 'parent' | 'child'; avatar: string; color: string }
+
+function NotificationToggle() {
+  const { currentMember, pushAvailable, subscribeToPush, unsubscribeFromPush } = useApp()
+  const [subscribed, setSubscribed] = useState(false)
+  const [checked, setChecked] = useState(false)
+
+  useEffect(() => {
+    getCurrentPushSubscription().then((sub) => {
+      setSubscribed(!!sub)
+      setChecked(true)
+    })
+  }, [])
+
+  if (!pushAvailable || !currentMember) return null
+
+  return (
+    <div className="flex items-center justify-between rounded-xl border border-slate-200 p-3 dark:border-slate-800">
+      <div className="flex items-center gap-2 text-sm">
+        {subscribed ? <Bell size={16} className="text-indigo-500" /> : <BellOff size={16} className="text-slate-400" />}
+        <span>Notify this device about overdue chores</span>
+      </div>
+      {checked && (
+        <button
+          onClick={async () => {
+            if (subscribed) {
+              await unsubscribeFromPush()
+              setSubscribed(false)
+            } else {
+              await subscribeToPush(currentMember.id)
+              setSubscribed(!!(await getCurrentPushSubscription()))
+            }
+          }}
+          className={`rounded-full px-3 py-1 text-xs font-medium ${
+            subscribed ? 'bg-slate-100 dark:bg-slate-800' : 'bg-indigo-600 text-white'
+          }`}
+        >
+          {subscribed ? 'Turn off' : 'Enable'}
+        </button>
+      )}
+    </div>
+  )
+}
 
 export function Settings() {
   const { members, addMember, updateMember, removeMember, selectMember } = useApp()
@@ -76,6 +119,8 @@ export function Settings() {
           )
         })}
       </div>
+
+      <NotificationToggle />
 
       <button
         onClick={() => selectMember(null)}

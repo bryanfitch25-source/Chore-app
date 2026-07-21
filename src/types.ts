@@ -16,6 +16,8 @@ export type Frequency =
   | { type: 'weekly'; days: number[] } // 0=Sun .. 6=Sat
   | { type: 'once'; date: string } // yyyy-mm-dd
 
+export type PenaltyUnit = 'hour' | 'day'
+
 export interface Chore {
   id: string
   title: string
@@ -26,6 +28,9 @@ export interface Chore {
   active: boolean
   requiresApproval: boolean
   createdAt: number
+  dueTime?: string | null // HH:mm, 24-hour — deadline on whichever day the chore is due
+  penaltyAmount?: number | null // points deducted per penaltyUnit late; unset/0 = no penalty
+  penaltyUnit?: PenaltyUnit | null
 }
 
 export interface Completion {
@@ -54,4 +59,12 @@ export interface Redemption {
   cost: number
   redeemedAt: number
   approved: boolean
+}
+
+export interface PushSubscriptionDoc {
+  id: string
+  memberId: string
+  endpoint: string
+  keys: { p256dh: string; auth: string }
+  createdAt: number
 }

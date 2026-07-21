@@ -3,11 +3,13 @@ import {
   collection,
   deleteDoc,
   doc,
+  getDocs,
   increment,
   onSnapshot,
   orderBy,
   query,
   updateDoc,
+  where,
 } from 'firebase/firestore'
 import {
   createContext,
@@ -18,8 +20,11 @@ import {
   type ReactNode,
 } from 'react'
 import { db, ensureSignedIn } from '../lib/firebase'
+import { getCurrentPushSubscription, pushSupported, urlBase64ToUint8Array } from '../lib/push'
 import type { Chore, Completion, Member, Redemption, Reward } from '../types'
-import { isCompletedOn, todayStr } from '../utils/chores'
+import { awardedPoints, isCompletedOn, todayStr } from '../utils/chores'
+
+const VAPID_PUBLIC_KEY = import.meta.env.VITE_VAPID_PUBLIC_KEY as string | undefined
 
 interface AppContextValue {
   ready: boolean
@@ -39,6 +44,10 @@ interface AppContextValue {
 
   error: string | null
   clearError: () => void
+
+  pushAvailable: boolean
+  subscribeToPush: (memberId: string) => Promise<void>
+  unsubscribeFromPush: () => Promise<void>
 
   addMember: (m: Omit<Member, 'id' | 'points' | 'createdAt'>) => Promise<void>
   updateMember: (id: string, patch: Partial<Member>) => Promise<void>
@@ -161,17 +170,19 @@ export function AppProvider({ children }: { children: ReactNode }) {
     const dateStr = todayStr()
     if (isCompletedOn(chore, memberId, dateStr, completions)) return
     const approved = !chore.requiresApproval
+    const completedAt = Date.now()
+    const pointsAwarded = awardedPoints(chore, completedAt, dateStr)
     await run(async () => {
       await addDoc(collection(db, 'completions'), {
         choreId: chore.id,
         memberId,
         date: dateStr,
-        completedAt: Date.now(),
-        pointsAwarded: chore.points,
+        completedAt,
+        pointsAwarded,
         approved,
       })
       if (approved) {
-        await updateDoc(doc(db, 'members', memberId), { points: increment(chore.points) })
+        await updateDoc(doc(db, 'members', memberId), { points: increment(pointsAwarded) })
       }
     })
   }
@@ -220,6 +231,48 @@ export function AppProvider({ children }: { children: ReactNode }) {
     })
   }
 
+  async function subscribeToPush(memberId: string) {
+    await run(async () => {
+      if (!pushSupported()) {
+        throw new Error('Push notifications are not supported on this browser/device.')
+      }
+      if (!VAPID_PUBLIC_KEY) {
+        throw new Error('Push notifications are not configured for this deployment yet.')
+      }
+      const permission = await Notification.requestPermission()
+      if (permission !== 'granted') {
+        throw new Error('Notification permission was not granted.')
+      }
+      const registration = await navigator.serviceWorker.ready
+      const existing = await registration.pushManager.getSubscription()
+      const subscription =
+        existing ??
+        (await registration.pushManager.subscribe({
+          userVisibleOnly: true,
+          applicationServerKey: urlBase64ToUint8Array(VAPID_PUBLIC_KEY) as BufferSource,
+        }))
+      const json = subscription.toJSON()
+      await addDoc(collection(db, 'pushSubscriptions'), {
+        memberId,
+        endpoint: json.endpoint,
+        keys: json.keys,
+        createdAt: Date.now(),
+      })
+    })
+  }
+
+  async function unsubscribeFromPush() {
+    await run(async () => {
+      const subscription = await getCurrentPushSubscription()
+      if (!subscription) return
+      const snap = await getDocs(query(collection(db, 'pushSubscriptions'), where('endpoint', '==', subscription.endpoint)))
+      for (const d of snap.docs) {
+        await deleteDoc(d.ref)
+      }
+      await subscription.unsubscribe()
+    })
+  }
+
   async function fulfillRedemption(redemption: Redemption) {
     await run(() => updateDoc(doc(db, 'redemptions', redemption.id), { approved: true }))
   }
@@ -253,6 +306,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
     lockParent,
     error,
     clearError,
+    pushAvailable: pushSupported(),
+    subscribeToPush,
+    unsubscribeFromPush,
     addMember,
     updateMember,
     removeMember,

@@ -1,0 +1,57 @@
+export type Role = 'parent' | 'child'
+
+export interface Member {
+  id: string
+  name: string
+  role: Role
+  avatar: string // emoji
+  color: string // tailwind color name, e.g. 'indigo'
+  points: number
+  pin?: string // optional PIN, parents use this to gate admin actions
+  createdAt: number
+}
+
+export type Frequency =
+  | { type: 'daily' }
+  | { type: 'weekly'; days: number[] } // 0=Sun .. 6=Sat
+  | { type: 'once'; date: string } // yyyy-mm-dd
+
+export interface Chore {
+  id: string
+  title: string
+  description?: string
+  points: number
+  assignedTo: string // member id, or 'anyone'
+  frequency: Frequency
+  active: boolean
+  requiresApproval: boolean
+  createdAt: number
+}
+
+export interface Completion {
+  id: string
+  choreId: string
+  memberId: string
+  date: string // yyyy-mm-dd, the due-date this completion satisfies
+  completedAt: number
+  pointsAwarded: number
+  approved: boolean
+}
+
+export interface Reward {
+  id: string
+  title: string
+  description?: string
+  cost: number
+  active: boolean
+  createdAt: number
+}
+
+export interface Redemption {
+  id: string
+  rewardId: string
+  memberId: string
+  cost: number
+  redeemedAt: number
+  approved: boolean
+}

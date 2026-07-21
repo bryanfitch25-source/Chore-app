@@ -1,0 +1,49 @@
+import { initializeApp, type FirebaseApp } from 'firebase/app'
+import { getAuth, signInAnonymously, onAuthStateChanged, type Auth } from 'firebase/auth'
+import { getFirestore, type Firestore } from 'firebase/firestore'
+
+const firebaseConfig = {
+  apiKey: import.meta.env.VITE_FIREBASE_API_KEY,
+  authDomain: import.meta.env.VITE_FIREBASE_AUTH_DOMAIN,
+  projectId: import.meta.env.VITE_FIREBASE_PROJECT_ID,
+  storageBucket: import.meta.env.VITE_FIREBASE_STORAGE_BUCKET,
+  messagingSenderId: import.meta.env.VITE_FIREBASE_MESSAGING_SENDER_ID,
+  appId: import.meta.env.VITE_FIREBASE_APP_ID,
+}
+
+// Firebase throws synchronously if the config is missing/invalid, which would
+// otherwise crash the whole app to a blank white screen. Only initialize
+// when config looks present; callers must check `isFirebaseConfigured`
+// before touching `auth`/`db` (App.tsx gates the whole tree on this).
+export const isFirebaseConfigured = Boolean(firebaseConfig.apiKey && firebaseConfig.projectId)
+
+// Definite assignment assertions are safe here because App.tsx never mounts
+// anything that reads these unless `isFirebaseConfigured` is true.
+let app!: FirebaseApp
+let auth!: Auth
+let db!: Firestore
+
+if (isFirebaseConfigured) {
+  app = initializeApp(firebaseConfig)
+  auth = getAuth(app)
+  db = getFirestore(app)
+}
+
+export { app, auth, db }
+
+export function ensureSignedIn(): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const unsubscribe = onAuthStateChanged(
+      auth,
+      (user) => {
+        unsubscribe()
+        if (user) {
+          resolve()
+        } else {
+          signInAnonymously(auth).then(() => resolve(), reject)
+        }
+      },
+      reject,
+    )
+  })
+}

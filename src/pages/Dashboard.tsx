@@ -2,18 +2,16 @@ import { useMemo, useState } from 'react'
 import { useApp } from '../context/AppContext'
 import { ChoreCard } from '../components/ChoreCard'
 import { PinModal } from '../components/PinModal'
+import { useAdminAction } from '../hooks/useAdminAction'
 import { choresForMember, currentStreak, isCompletedOn, pointsEarnedOn, todayStr } from '../utils/chores'
 import { colorFor } from '../utils/colors'
 import { Flame } from 'lucide-react'
 
 export function Dashboard() {
-  const { currentMember, members, chores, completions, completeChore, undoCompletion, approveCompletion, parentUnlocked } =
-    useApp()
-  const [pendingApprovalId, setPendingApprovalId] = useState<string | null>(null)
+  const { currentMember, members, chores, completions, completeChore, undoCompletion, approveCompletion } = useApp()
+  const { isParent, showPin, requireAuth, handlePinSuccess, handlePinClose } = useAdminAction()
   const [viewAll, setViewAll] = useState(false)
   const today = todayStr()
-
-  const isParent = currentMember?.role === 'parent'
 
   const pendingApprovals = useMemo(
     () => completions.filter((c) => !c.approved),
@@ -96,10 +94,7 @@ export function Dashboard() {
                   {member.avatar} {member.name} · {chore.title} ({c.pointsAwarded} pts)
                 </span>
                 <button
-                  onClick={() => {
-                    if (!parentUnlocked) setPendingApprovalId(c.id)
-                    else approveCompletion(c)
-                  }}
+                  onClick={() => requireAuth(() => approveCompletion(c))}
                   className="rounded-full bg-amber-500 px-3 py-1 text-xs font-medium text-white"
                 >
                   Approve
@@ -110,15 +105,7 @@ export function Dashboard() {
         </div>
       )}
 
-      {pendingApprovalId && (
-        <PinModal
-          onClose={() => setPendingApprovalId(null)}
-          onSuccess={() => {
-            const c = pendingApprovals.find((p) => p.id === pendingApprovalId)
-            if (c) approveCompletion(c)
-          }}
-        />
-      )}
+      {showPin && <PinModal onClose={handlePinClose} onSuccess={handlePinSuccess} />}
     </div>
   )
 }

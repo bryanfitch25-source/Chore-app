@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { useApp } from '../context/AppContext'
 import { PinModal } from '../components/PinModal'
+import { useAdminAction } from '../hooks/useAdminAction'
 import { Gift, Pencil, Plus, Trash2, Check, X } from 'lucide-react'
 
 export function Rewards() {
@@ -9,7 +10,6 @@ export function Rewards() {
     redemptions,
     members,
     currentMember,
-    parentUnlocked,
     addReward,
     updateReward,
     removeReward,
@@ -17,27 +17,27 @@ export function Rewards() {
     fulfillRedemption,
     cancelRedemption,
   } = useApp()
+  const { isParent, showPin, requireAuth, handlePinSuccess, handlePinClose } = useAdminAction()
 
-  const [showPin, setShowPin] = useState(false)
   const [editing, setEditing] = useState<null | 'new' | { id: string; title: string; description: string; cost: number }>(null)
 
-  const isParent = currentMember?.role === 'parent'
-  const canManage = isParent && parentUnlocked
   const pending = redemptions.filter((r) => !r.approved)
 
   function startNew() {
     setEditing('new')
-    if (!canManage) setShowPin(true)
   }
 
-  async function submit(e: React.FormEvent, form: { title: string; description: string; cost: number }) {
+  function submit(e: React.FormEvent, form: { title: string; description: string; cost: number }) {
     e.preventDefault()
     if (!form.title.trim()) return
-    if (editing === 'new') {
-      await addReward({ title: form.title, description: form.description || undefined, cost: form.cost, active: true })
-    } else if (editing) {
-      await updateReward(editing.id, { title: form.title, description: form.description || undefined, cost: form.cost })
-    }
+    const wasNew = editing === 'new'
+    const editingId = editing !== 'new' && editing ? editing.id : null
+    const payload = { title: form.title, description: form.description || undefined, cost: form.cost }
+
+    requireAuth(() => {
+      if (wasNew) addReward({ ...payload, active: true })
+      else if (editingId) updateReward(editingId, payload)
+    })
     setEditing(null)
   }
 
@@ -79,16 +79,15 @@ export function Rewards() {
             {isParent && (
               <div className="flex justify-end gap-1">
                 <button
-                  onClick={() => {
+                  onClick={() =>
                     setEditing({ id: reward.id, title: reward.title, description: reward.description ?? '', cost: reward.cost })
-                    if (!canManage) setShowPin(true)
-                  }}
+                  }
                   className="rounded-full p-1.5 text-slate-400 hover:text-indigo-600"
                 >
                   <Pencil size={14} />
                 </button>
                 <button
-                  onClick={() => (canManage ? removeReward(reward.id) : setShowPin(true))}
+                  onClick={() => requireAuth(() => removeReward(reward.id))}
                   className="rounded-full p-1.5 text-slate-400 hover:text-rose-600"
                 >
                   <Trash2 size={14} />
@@ -115,13 +114,13 @@ export function Rewards() {
                 {isParent && (
                   <div className="flex gap-1">
                     <button
-                      onClick={() => (canManage ? fulfillRedemption(r) : setShowPin(true))}
+                      onClick={() => requireAuth(() => fulfillRedemption(r))}
                       className="rounded-full bg-emerald-500 p-1.5 text-white"
                     >
                       <Check size={14} />
                     </button>
                     <button
-                      onClick={() => (canManage ? cancelRedemption(r) : setShowPin(true))}
+                      onClick={() => requireAuth(() => cancelRedemption(r))}
                       className="rounded-full bg-rose-500 p-1.5 text-white"
                     >
                       <X size={14} />
@@ -134,7 +133,7 @@ export function Rewards() {
         </div>
       )}
 
-      {showPin && <PinModal onClose={() => setShowPin(false)} />}
+      {showPin && <PinModal onClose={handlePinClose} onSuccess={handlePinSuccess} />}
 
       {editing && (
         <RewardForm
@@ -171,20 +170,20 @@ function RewardForm({
           placeholder="Title"
           value={title}
           onChange={(e) => setTitle(e.target.value)}
-          className="w-full rounded-lg border border-slate-300 bg-white dark:bg-slate-900 px-3 py-2 dark:border-slate-700"
+          className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 dark:border-slate-700 dark:bg-slate-900"
         />
         <textarea
           placeholder="Description (optional)"
           value={description}
           onChange={(e) => setDescription(e.target.value)}
-          className="w-full rounded-lg border border-slate-300 bg-white dark:bg-slate-900 px-3 py-2 dark:border-slate-700"
+          className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 dark:border-slate-700 dark:bg-slate-900"
         />
         <input
           type="number"
           min={0}
           value={cost}
           onChange={(e) => setCost(Number(e.target.value))}
-          className="w-full rounded-lg border border-slate-300 bg-white dark:bg-slate-900 px-3 py-2 dark:border-slate-700"
+          className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 dark:border-slate-700 dark:bg-slate-900"
         />
         <div className="flex gap-2 pt-2">
           <button type="button" onClick={onCancel} className="flex-1 rounded-lg border border-slate-300 py-2 text-sm dark:border-slate-700">

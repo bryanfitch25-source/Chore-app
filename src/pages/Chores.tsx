@@ -1,11 +1,25 @@
 import { useState } from 'react'
 import { useApp } from '../context/AppContext'
 import { PinModal } from '../components/PinModal'
+import { useAdminAction } from '../hooks/useAdminAction'
 import type { Chore, Frequency } from '../types'
 import { colorFor } from '../utils/colors'
 import { Pencil, Plus, Trash2 } from 'lucide-react'
 
 const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
+
+const QUICK_ADD = [
+  { icon: '🛏️', title: 'Make bed', points: 3 },
+  { icon: '🦷', title: 'Brush teeth', points: 2 },
+  { icon: '🍽️', title: 'Set the table', points: 3 },
+  { icon: '🧽', title: 'Wash dishes', points: 5 },
+  { icon: '🗑️', title: 'Take out trash', points: 5 },
+  { icon: '🐾', title: 'Feed the pet', points: 3 },
+  { icon: '🧺', title: 'Laundry', points: 8 },
+  { icon: '🧹', title: 'Vacuum', points: 8 },
+  { icon: '📚', title: 'Homework', points: 10 },
+  { icon: '🧸', title: 'Tidy room', points: 5 },
+]
 
 type FormState = {
   title: string
@@ -30,27 +44,18 @@ const emptyForm: FormState = {
 }
 
 export function Chores() {
-  const { chores, members, addChore, updateChore, removeChore, currentMember, parentUnlocked } = useApp()
-  const [showPin, setShowPin] = useState(false)
+  const { chores, members, addChore, updateChore, removeChore } = useApp()
+  const { isParent, showPin, requireAuth, handlePinSuccess, handlePinClose } = useAdminAction()
   const [editing, setEditing] = useState<Chore | null | 'new'>(null)
-  const [pendingDelete, setPendingDelete] = useState<string | null>(null)
   const [form, setForm] = useState<FormState>(emptyForm)
-
-  const isParent = currentMember?.role === 'parent'
-  const canManage = isParent && parentUnlocked
 
   function startNew() {
     setForm(emptyForm)
-    if (!canManage) {
-      setEditing('new')
-      setShowPin(true)
-      return
-    }
     setEditing('new')
   }
 
   function startEdit(chore: Chore) {
-    const f: FormState = {
+    setForm({
       title: chore.title,
       description: chore.description ?? '',
       points: chore.points,
@@ -59,15 +64,15 @@ export function Chores() {
       days: chore.frequency.type === 'weekly' ? chore.frequency.days : [1, 2, 3, 4, 5],
       date: chore.frequency.type === 'once' ? chore.frequency.date : new Date().toISOString().slice(0, 10),
       requiresApproval: chore.requiresApproval,
-    }
-    setForm(f)
+    })
     setEditing(chore)
-    if (!canManage) {
-      setShowPin(true)
-    }
   }
 
-  async function submit(e: React.FormEvent) {
+  function applyQuickAdd(preset: (typeof QUICK_ADD)[number]) {
+    setForm((f) => ({ ...f, title: preset.title, points: preset.points }))
+  }
+
+  function submit(e: React.FormEvent) {
     e.preventDefault()
     if (!form.title.trim()) return
     let frequency: Frequency
@@ -85,11 +90,13 @@ export function Chores() {
       requiresApproval: form.requiresApproval,
     }
 
-    if (editing === 'new') {
-      await addChore(payload)
-    } else if (editing) {
-      await updateChore(editing.id, payload)
-    }
+    const wasNew = editing === 'new'
+    const editingId = editing !== 'new' && editing ? editing.id : null
+
+    requireAuth(() => {
+      if (wasNew) addChore(payload)
+      else if (editingId) updateChore(editingId, payload)
+    })
     setEditing(null)
   }
 
@@ -104,12 +111,14 @@ export function Chores() {
     <div className="space-y-4 py-4">
       <div className="flex items-center justify-between">
         <h2 className="text-lg font-semibold">Chores</h2>
-        <button
-          onClick={startNew}
-          className="flex items-center gap-1 rounded-full bg-indigo-600 px-3 py-1.5 text-sm text-white"
-        >
-          <Plus size={16} /> Add
-        </button>
+        {isParent && (
+          <button
+            onClick={startNew}
+            className="flex items-center gap-1 rounded-full bg-indigo-600 px-3 py-1.5 text-sm text-white"
+          >
+            <Plus size={16} /> Add
+          </button>
+        )}
       </div>
 
       <div className="space-y-2">
@@ -150,13 +159,7 @@ export function Chores() {
                     <Pencil size={16} />
                   </button>
                   <button
-                    onClick={() => {
-                      if (canManage) removeChore(chore.id)
-                      else {
-                        setPendingDelete(chore.id)
-                        setShowPin(true)
-                      }
-                    }}
+                    onClick={() => requireAuth(() => removeChore(chore.id))}
                     className="rounded-full p-2 text-slate-400 hover:text-rose-600"
                   >
                     <Trash2 size={16} />
@@ -169,21 +172,7 @@ export function Chores() {
         {chores.length === 0 && <p className="text-sm text-slate-400">No chores yet. Add one!</p>}
       </div>
 
-      {showPin && (
-        <PinModal
-          onClose={() => {
-            setShowPin(false)
-            if (pendingDelete) setPendingDelete(null)
-            else setEditing(null)
-          }}
-          onSuccess={() => {
-            if (pendingDelete) {
-              removeChore(pendingDelete)
-              setPendingDelete(null)
-            }
-          }}
-        />
-      )}
+      {showPin && <PinModal onClose={handlePinClose} onSuccess={handlePinSuccess} />}
 
       {editing && (
         <div className="fixed inset-0 z-40 flex items-end justify-center bg-black/40 sm:items-center">
@@ -192,17 +181,36 @@ export function Chores() {
             className="max-h-[90svh] w-full max-w-sm space-y-3 overflow-y-auto rounded-t-2xl bg-white p-5 shadow-xl sm:rounded-2xl dark:bg-slate-900"
           >
             <h3 className="text-lg font-semibold">{editing === 'new' ? 'New chore' : 'Edit chore'}</h3>
+
+            {editing === 'new' && (
+              <div>
+                <p className="mb-1.5 text-xs font-medium text-slate-500">Quick add</p>
+                <div className="flex flex-wrap gap-1.5">
+                  {QUICK_ADD.map((preset) => (
+                    <button
+                      type="button"
+                      key={preset.title}
+                      onClick={() => applyQuickAdd(preset)}
+                      className="rounded-full bg-slate-100 px-2.5 py-1 text-xs dark:bg-slate-800"
+                    >
+                      {preset.icon} {preset.title}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+
             <input
               placeholder="Title"
               value={form.title}
               onChange={(e) => setForm({ ...form, title: e.target.value })}
-              className="w-full rounded-lg border border-slate-300 bg-white dark:bg-slate-900 px-3 py-2 dark:border-slate-700"
+              className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 dark:border-slate-700 dark:bg-slate-900"
             />
             <textarea
               placeholder="Description (optional)"
               value={form.description}
               onChange={(e) => setForm({ ...form, description: e.target.value })}
-              className="w-full rounded-lg border border-slate-300 bg-white dark:bg-slate-900 px-3 py-2 dark:border-slate-700"
+              className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 dark:border-slate-700 dark:bg-slate-900"
             />
             <div className="flex gap-2">
               <input
@@ -210,12 +218,12 @@ export function Chores() {
                 min={0}
                 value={form.points}
                 onChange={(e) => setForm({ ...form, points: Number(e.target.value) })}
-                className="w-24 rounded-lg border border-slate-300 bg-white dark:bg-slate-900 px-3 py-2 dark:border-slate-700"
+                className="w-24 rounded-lg border border-slate-300 bg-white px-3 py-2 dark:border-slate-700 dark:bg-slate-900"
               />
               <select
                 value={form.assignedTo}
                 onChange={(e) => setForm({ ...form, assignedTo: e.target.value })}
-                className="flex-1 rounded-lg border border-slate-300 bg-white dark:bg-slate-900 px-3 py-2 dark:border-slate-700"
+                className="flex-1 rounded-lg border border-slate-300 bg-white px-3 py-2 dark:border-slate-700 dark:bg-slate-900"
               >
                 <option value="anyone">Anyone</option>
                 {members.map((m) => (
@@ -263,7 +271,7 @@ export function Chores() {
                 type="date"
                 value={form.date}
                 onChange={(e) => setForm({ ...form, date: e.target.value })}
-                className="w-full rounded-lg border border-slate-300 bg-white dark:bg-slate-900 px-3 py-2 dark:border-slate-700"
+                className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 dark:border-slate-700 dark:bg-slate-900"
               />
             )}
 

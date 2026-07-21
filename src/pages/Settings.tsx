@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { useApp } from '../context/AppContext'
 import { PinModal } from '../components/PinModal'
+import { useAdminAction } from '../hooks/useAdminAction'
 import { colorFor, COLOR_OPTIONS } from '../utils/colors'
 import { Pencil, Plus, Trash2 } from 'lucide-react'
 import type { Member } from '../types'
@@ -10,35 +11,32 @@ const AVATAR_OPTIONS = ['🧑', '👦', '👧', '👩', '🧔', '👨', '🧓', 
 type FormState = { name: string; role: 'parent' | 'child'; avatar: string; color: string }
 
 export function Settings() {
-  const { members, currentMember, parentUnlocked, addMember, updateMember, removeMember, selectMember } = useApp()
-  const [showPin, setShowPin] = useState(false)
+  const { members, addMember, updateMember, removeMember, selectMember } = useApp()
+  const { showPin, requireAuth, handlePinSuccess, handlePinClose } = useAdminAction()
   const [editing, setEditing] = useState<'new' | Member | null>(null)
-  const [pendingDeleteId, setPendingDeleteId] = useState<string | null>(null)
   const [form, setForm] = useState<FormState>({ name: '', role: 'child', avatar: AVATAR_OPTIONS[0], color: COLOR_OPTIONS[0] })
-
-  const isParent = currentMember?.role === 'parent'
-  const canManage = isParent && parentUnlocked
 
   function startNew() {
     setForm({ name: '', role: 'child', avatar: AVATAR_OPTIONS[0], color: COLOR_OPTIONS[0] })
     setEditing('new')
-    if (!canManage) setShowPin(true)
   }
 
   function startEdit(m: Member) {
     setForm({ name: m.name, role: m.role, avatar: m.avatar, color: m.color })
     setEditing(m)
-    if (!canManage) setShowPin(true)
   }
 
-  async function submit(e: React.FormEvent) {
+  function submit(e: React.FormEvent) {
     e.preventDefault()
     if (!form.name.trim()) return
-    if (editing === 'new') {
-      await addMember({ name: form.name.trim(), role: form.role, avatar: form.avatar, color: form.color })
-    } else if (editing) {
-      await updateMember(editing.id, { name: form.name.trim(), role: form.role, avatar: form.avatar, color: form.color })
-    }
+    const wasNew = editing === 'new'
+    const editingId = editing !== 'new' && editing ? editing.id : null
+    const payload = { name: form.name.trim(), role: form.role, avatar: form.avatar, color: form.color }
+
+    requireAuth(() => {
+      if (wasNew) addMember(payload)
+      else if (editingId) updateMember(editingId, payload)
+    })
     setEditing(null)
   }
 
@@ -68,13 +66,7 @@ export function Settings() {
                   <Pencil size={16} />
                 </button>
                 <button
-                  onClick={() => {
-                    if (canManage) removeMember(m.id)
-                    else {
-                      setPendingDeleteId(m.id)
-                      setShowPin(true)
-                    }
-                  }}
+                  onClick={() => requireAuth(() => removeMember(m.id))}
                   className="rounded-full p-2 text-slate-400 hover:text-rose-600"
                 >
                   <Trash2 size={16} />
@@ -92,21 +84,7 @@ export function Settings() {
         Switch profile
       </button>
 
-      {showPin && (
-        <PinModal
-          onClose={() => {
-            setShowPin(false)
-            if (pendingDeleteId) setPendingDeleteId(null)
-            else if (!canManage) setEditing(null)
-          }}
-          onSuccess={() => {
-            if (pendingDeleteId) {
-              removeMember(pendingDeleteId)
-              setPendingDeleteId(null)
-            }
-          }}
-        />
-      )}
+      {showPin && <PinModal onClose={handlePinClose} onSuccess={handlePinSuccess} />}
 
       {editing && (
         <div className="fixed inset-0 z-40 flex items-end justify-center bg-black/40 sm:items-center">
@@ -119,13 +97,13 @@ export function Settings() {
               placeholder="Name"
               value={form.name}
               onChange={(e) => setForm({ ...form, name: e.target.value })}
-              className="w-full rounded-lg border border-slate-300 bg-white dark:bg-slate-900 px-3 py-2 dark:border-slate-700"
+              className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 dark:border-slate-700 dark:bg-slate-900"
             />
             <div className="flex gap-2">
               <select
                 value={form.role}
                 onChange={(e) => setForm({ ...form, role: e.target.value as 'parent' | 'child' })}
-                className="flex-1 rounded-lg border border-slate-300 bg-white dark:bg-slate-900 px-3 py-2 dark:border-slate-700"
+                className="flex-1 rounded-lg border border-slate-300 bg-white px-3 py-2 dark:border-slate-700 dark:bg-slate-900"
               >
                 <option value="child">Kid</option>
                 <option value="parent">Parent</option>
@@ -133,7 +111,7 @@ export function Settings() {
               <select
                 value={form.avatar}
                 onChange={(e) => setForm({ ...form, avatar: e.target.value })}
-                className="rounded-lg border border-slate-300 bg-white dark:bg-slate-900 px-3 py-2 dark:border-slate-700"
+                className="rounded-lg border border-slate-300 bg-white px-3 py-2 dark:border-slate-700 dark:bg-slate-900"
               >
                 {AVATAR_OPTIONS.map((a) => (
                   <option key={a} value={a}>

@@ -19,7 +19,7 @@ export type Frequency =
 export interface Chore {
   id: string
   title: string
-  description?: string
+  description?: string | null
   points: number
   assignedTo: string // member id, or 'anyone'
   frequency: Frequency
@@ -41,7 +41,7 @@ export interface Completion {
 export interface Reward {
   id: string
   title: string
-  description?: string
+  description?: string | null
   cost: number
   active: boolean
   createdAt: number

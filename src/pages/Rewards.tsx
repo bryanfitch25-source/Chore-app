@@ -32,7 +32,7 @@ export function Rewards() {
     if (!form.title.trim()) return
     const wasNew = editing === 'new'
     const editingId = editing !== 'new' && editing ? editing.id : null
-    const payload = { title: form.title, description: form.description || undefined, cost: form.cost }
+    const payload = { title: form.title, description: form.description || null, cost: form.cost }
 
     requireAuth(() => {
       if (wasNew) addReward({ ...payload, active: true })

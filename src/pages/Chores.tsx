@@ -82,7 +82,7 @@ export function Chores() {
 
     const payload = {
       title: form.title.trim(),
-      description: form.description.trim() || undefined,
+      description: form.description.trim() || null,
       points: Number(form.points) || 0,
       assignedTo: form.assignedTo,
       frequency,

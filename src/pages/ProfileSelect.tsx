@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { useNavigate } from 'react-router-dom'
 import { useApp } from '../context/AppContext'
 import { colorFor, COLOR_OPTIONS } from '../utils/colors'
 
@@ -6,6 +7,7 @@ const AVATAR_OPTIONS = ['🧑', '👦', '👧', '👩', '🧔', '👨', '🧓', 
 
 export function ProfileSelect() {
   const { members, selectMember, addMember, ready, error, clearError } = useApp()
+  const navigate = useNavigate()
   const [adding, setAdding] = useState(false)
   const [name, setName] = useState('')
   const [role, setRole] = useState<'parent' | 'child'>('child')
@@ -46,7 +48,10 @@ export function ProfileSelect() {
           return (
             <button
               key={m.id}
-              onClick={() => selectMember(m.id)}
+              onClick={() => {
+                selectMember(m.id)
+                navigate('/')
+              }}
               className={`flex flex-col items-center gap-2 rounded-2xl border border-slate-200 p-4 shadow-sm dark:border-slate-800 ${c.bg}`}
             >
               <span className="text-4xl">{m.avatar}</span>

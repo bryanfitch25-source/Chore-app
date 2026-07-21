@@ -12,8 +12,10 @@ const navItems = [
 ]
 
 export function Layout() {
-  const { currentMember, selectMember, error, clearError } = useApp()
+  const { currentMember, selectMember, error, clearError, completions } = useApp()
   const color = currentMember ? colorFor(currentMember.color) : null
+  const pendingApprovalCount =
+    currentMember?.role === 'parent' ? completions.filter((c) => !c.approved).length : 0
 
   return (
     <div className="mx-auto flex min-h-svh max-w-lg flex-col pb-20">
@@ -50,12 +52,19 @@ export function Layout() {
             to={to}
             end={end}
             className={({ isActive }) =>
-              `flex flex-1 flex-col items-center gap-1 py-2 text-xs ${
+              `relative flex flex-1 flex-col items-center gap-1 py-2 text-xs ${
                 isActive ? 'text-indigo-600 dark:text-indigo-400' : 'text-slate-400'
               }`
             }
           >
-            <Icon size={20} />
+            <span className="relative">
+              <Icon size={20} />
+              {to === '/' && pendingApprovalCount > 0 && (
+                <span className="absolute -right-2 -top-1.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-amber-500 px-1 text-[10px] font-bold text-white">
+                  {pendingApprovalCount}
+                </span>
+              )}
+            </span>
             {label}
           </NavLink>
         ))}

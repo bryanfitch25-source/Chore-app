@@ -1,5 +1,5 @@
 import { NavLink, Outlet } from 'react-router-dom'
-import { CalendarCheck, Gift, ListTodo, Trophy, UserCog } from 'lucide-react'
+import { CalendarCheck, Gift, ListTodo, Trophy, UserCog, X } from 'lucide-react'
 import { useApp } from '../context/AppContext'
 import { colorFor } from '../utils/colors'
 
@@ -12,7 +12,7 @@ const navItems = [
 ]
 
 export function Layout() {
-  const { currentMember, selectMember } = useApp()
+  const { currentMember, selectMember, error, clearError } = useApp()
   const color = currentMember ? colorFor(currentMember.color) : null
 
   return (
@@ -29,6 +29,15 @@ export function Layout() {
           </button>
         )}
       </header>
+
+      {error && (
+        <div className="mx-4 mb-2 flex items-start gap-2 rounded-xl border border-rose-200 bg-rose-50 p-3 text-sm text-rose-700 dark:border-rose-900 dark:bg-rose-950/40 dark:text-rose-300">
+          <span className="flex-1">{error}</span>
+          <button onClick={clearError} aria-label="Dismiss" className="shrink-0">
+            <X size={16} />
+          </button>
+        </div>
+      )}
 
       <main className="flex-1 px-4">
         <Outlet />

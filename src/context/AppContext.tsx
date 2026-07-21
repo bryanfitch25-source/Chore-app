@@ -37,6 +37,9 @@ interface AppContextValue {
   unlockParent: (pin: string) => boolean
   lockParent: () => void
 
+  error: string | null
+  clearError: () => void
+
   addMember: (m: Omit<Member, 'id' | 'points' | 'createdAt'>) => Promise<void>
   updateMember: (id: string, patch: Partial<Member>) => Promise<void>
   removeMember: (id: string) => Promise<void>
@@ -60,14 +63,17 @@ const AppContext = createContext<AppContextValue | null>(null)
 
 const PARENT_PIN = import.meta.env.VITE_PARENT_PIN ?? '1234'
 
-function useCollection<T>(name: string, order?: string) {
+function useCollection<T>(name: string, order: string | undefined, onError: (message: string) => void) {
   const [items, setItems] = useState<T[]>([])
   useEffect(() => {
     const q = order ? query(collection(db, name), orderBy(order)) : collection(db, name)
     const unsub = onSnapshot(q, (snap) => {
       setItems(snap.docs.map((d) => ({ id: d.id, ...d.data() }) as T))
+    }, (err) => {
+      onError(`Couldn't load ${name}: ${err.message}`)
     })
     return unsub
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [name, order])
   return items
 }
@@ -78,16 +84,32 @@ export function AppProvider({ children }: { children: ReactNode }) {
     () => localStorage.getItem('chore-app:currentMember'),
   )
   const [parentUnlocked, setParentUnlocked] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+
+  function clearError() {
+    setError(null)
+  }
+
+  /** Runs a Firestore mutation and surfaces any failure instead of letting it fail silently. */
+  async function run(action: () => Promise<unknown>) {
+    try {
+      await action()
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Something went wrong saving that.')
+    }
+  }
 
   useEffect(() => {
-    ensureSignedIn().then(() => setReady(true))
+    ensureSignedIn()
+      .then(() => setReady(true))
+      .catch((err) => setError(`Sign-in failed: ${err instanceof Error ? err.message : String(err)}`))
   }, [])
 
-  const members = useCollection<Member>('members', 'createdAt')
-  const chores = useCollection<Chore>('chores', 'createdAt')
-  const completions = useCollection<Completion>('completions')
-  const rewards = useCollection<Reward>('rewards', 'createdAt')
-  const redemptions = useCollection<Redemption>('redemptions')
+  const members = useCollection<Member>('members', 'createdAt', setError)
+  const chores = useCollection<Chore>('chores', 'createdAt', setError)
+  const completions = useCollection<Completion>('completions', undefined, setError)
+  const rewards = useCollection<Reward>('rewards', 'createdAt', setError)
+  const redemptions = useCollection<Redemption>('redemptions', undefined, setError)
 
   function selectMember(id: string | null) {
     setCurrentMemberId(id)
@@ -107,88 +129,98 @@ export function AppProvider({ children }: { children: ReactNode }) {
   }
 
   async function addMember(m: Omit<Member, 'id' | 'points' | 'createdAt'>) {
-    await addDoc(collection(db, 'members'), { ...m, points: 0, createdAt: Date.now() })
+    await run(() => addDoc(collection(db, 'members'), { ...m, points: 0, createdAt: Date.now() }))
   }
   async function updateMember(id: string, patch: Partial<Member>) {
-    await updateDoc(doc(db, 'members', id), patch)
+    await run(() => updateDoc(doc(db, 'members', id), patch))
   }
   async function removeMember(id: string) {
-    await deleteDoc(doc(db, 'members', id))
+    await run(() => deleteDoc(doc(db, 'members', id)))
   }
 
   async function addChore(c: Omit<Chore, 'id' | 'createdAt'>) {
-    await addDoc(collection(db, 'chores'), { ...c, createdAt: Date.now() })
+    await run(() => addDoc(collection(db, 'chores'), { ...c, createdAt: Date.now() }))
   }
   async function updateChore(id: string, patch: Partial<Chore>) {
-    await updateDoc(doc(db, 'chores', id), patch)
+    await run(() => updateDoc(doc(db, 'chores', id), patch))
   }
   async function removeChore(id: string) {
-    await deleteDoc(doc(db, 'chores', id))
+    await run(() => deleteDoc(doc(db, 'chores', id)))
   }
 
   async function completeChore(chore: Chore, memberId: string) {
     const dateStr = todayStr()
     if (isCompletedOn(chore, memberId, dateStr, completions)) return
     const approved = !chore.requiresApproval
-    await addDoc(collection(db, 'completions'), {
-      choreId: chore.id,
-      memberId,
-      date: dateStr,
-      completedAt: Date.now(),
-      pointsAwarded: chore.points,
-      approved,
+    await run(async () => {
+      await addDoc(collection(db, 'completions'), {
+        choreId: chore.id,
+        memberId,
+        date: dateStr,
+        completedAt: Date.now(),
+        pointsAwarded: chore.points,
+        approved,
+      })
+      if (approved) {
+        await updateDoc(doc(db, 'members', memberId), { points: increment(chore.points) })
+      }
     })
-    if (approved) {
-      await updateDoc(doc(db, 'members', memberId), { points: increment(chore.points) })
-    }
   }
 
   async function undoCompletion(completion: Completion) {
-    await deleteDoc(doc(db, 'completions', completion.id))
-    if (completion.approved) {
-      await updateDoc(doc(db, 'members', completion.memberId), {
-        points: increment(-completion.pointsAwarded),
-      })
-    }
+    await run(async () => {
+      await deleteDoc(doc(db, 'completions', completion.id))
+      if (completion.approved) {
+        await updateDoc(doc(db, 'members', completion.memberId), {
+          points: increment(-completion.pointsAwarded),
+        })
+      }
+    })
   }
 
   async function approveCompletion(completion: Completion) {
     if (completion.approved) return
-    await updateDoc(doc(db, 'completions', completion.id), { approved: true })
-    await updateDoc(doc(db, 'members', completion.memberId), {
-      points: increment(completion.pointsAwarded),
+    await run(async () => {
+      await updateDoc(doc(db, 'completions', completion.id), { approved: true })
+      await updateDoc(doc(db, 'members', completion.memberId), {
+        points: increment(completion.pointsAwarded),
+      })
     })
   }
 
   async function addReward(r: Omit<Reward, 'id' | 'createdAt'>) {
-    await addDoc(collection(db, 'rewards'), { ...r, createdAt: Date.now() })
+    await run(() => addDoc(collection(db, 'rewards'), { ...r, createdAt: Date.now() }))
   }
   async function updateReward(id: string, patch: Partial<Reward>) {
-    await updateDoc(doc(db, 'rewards', id), patch)
+    await run(() => updateDoc(doc(db, 'rewards', id), patch))
   }
   async function removeReward(id: string) {
-    await deleteDoc(doc(db, 'rewards', id))
+    await run(() => deleteDoc(doc(db, 'rewards', id)))
   }
 
   async function redeemReward(reward: Reward, memberId: string) {
-    await addDoc(collection(db, 'redemptions'), {
-      rewardId: reward.id,
-      memberId,
-      cost: reward.cost,
-      redeemedAt: Date.now(),
-      approved: false,
+    await run(async () => {
+      await addDoc(collection(db, 'redemptions'), {
+        rewardId: reward.id,
+        memberId,
+        cost: reward.cost,
+        redeemedAt: Date.now(),
+        approved: false,
+      })
+      await updateDoc(doc(db, 'members', memberId), { points: increment(-reward.cost) })
     })
-    await updateDoc(doc(db, 'members', memberId), { points: increment(-reward.cost) })
   }
 
   async function fulfillRedemption(redemption: Redemption) {
-    await updateDoc(doc(db, 'redemptions', redemption.id), { approved: true })
+    await run(() => updateDoc(doc(db, 'redemptions', redemption.id), { approved: true }))
   }
 
   async function cancelRedemption(redemption: Redemption) {
-    await deleteDoc(doc(db, 'redemptions', redemption.id))
-    await updateDoc(doc(db, 'members', redemption.memberId), {
-      points: increment(redemption.cost),
+    await run(async () => {
+      await deleteDoc(doc(db, 'redemptions', redemption.id))
+      await updateDoc(doc(db, 'members', redemption.memberId), {
+        points: increment(redemption.cost),
+      })
     })
   }
 
@@ -210,6 +242,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
     parentUnlocked,
     unlockParent,
     lockParent,
+    error,
+    clearError,
     addMember,
     updateMember,
     removeMember,

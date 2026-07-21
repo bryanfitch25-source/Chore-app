@@ -5,7 +5,7 @@ import { colorFor, COLOR_OPTIONS } from '../utils/colors'
 const AVATAR_OPTIONS = ['🧑', '👦', '👧', '👩', '🧔', '👨', '🧓', '🐶', '🐱', '🦸']
 
 export function ProfileSelect() {
-  const { members, selectMember, addMember, ready } = useApp()
+  const { members, selectMember, addMember, ready, error, clearError } = useApp()
   const [adding, setAdding] = useState(false)
   const [name, setName] = useState('')
   const [role, setRole] = useState<'parent' | 'child'>('child')
@@ -30,6 +30,15 @@ export function ProfileSelect() {
         <h1 className="text-2xl font-bold">🏡 Family Chores</h1>
         <p className="text-slate-500">Who's doing chores?</p>
       </div>
+
+      {error && (
+        <div className="flex w-full max-w-sm items-start gap-2 rounded-xl border border-rose-200 bg-rose-50 p-3 text-left text-sm text-rose-700 dark:border-rose-900 dark:bg-rose-950/40 dark:text-rose-300">
+          <span className="flex-1">{error}</span>
+          <button onClick={clearError} aria-label="Dismiss" className="shrink-0">
+            ✕
+          </button>
+        </div>
+      )}
 
       <div className="grid w-full max-w-sm grid-cols-2 gap-4">
         {members.map((m) => {

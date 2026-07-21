@@ -63,9 +63,18 @@ const AppContext = createContext<AppContextValue | null>(null)
 
 const PARENT_PIN = import.meta.env.VITE_PARENT_PIN ?? '1234'
 
-function useCollection<T>(name: string, order: string | undefined, onError: (message: string) => void) {
+function useCollection<T>(
+  name: string,
+  order: string | undefined,
+  enabled: boolean,
+  onError: (message: string) => void,
+) {
   const [items, setItems] = useState<T[]>([])
   useEffect(() => {
+    // Wait for anonymous sign-in to finish first — starting the listener
+    // before there's an authenticated user means the very first read hits
+    // the security rules with request.auth == null and gets rejected.
+    if (!enabled) return
     const q = order ? query(collection(db, name), orderBy(order)) : collection(db, name)
     const unsub = onSnapshot(q, (snap) => {
       setItems(snap.docs.map((d) => ({ id: d.id, ...d.data() }) as T))
@@ -74,7 +83,7 @@ function useCollection<T>(name: string, order: string | undefined, onError: (mes
     })
     return unsub
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [name, order])
+  }, [name, order, enabled])
   return items
 }
 
@@ -105,11 +114,11 @@ export function AppProvider({ children }: { children: ReactNode }) {
       .catch((err) => setError(`Sign-in failed: ${err instanceof Error ? err.message : String(err)}`))
   }, [])
 
-  const members = useCollection<Member>('members', 'createdAt', setError)
-  const chores = useCollection<Chore>('chores', 'createdAt', setError)
-  const completions = useCollection<Completion>('completions', undefined, setError)
-  const rewards = useCollection<Reward>('rewards', 'createdAt', setError)
-  const redemptions = useCollection<Redemption>('redemptions', undefined, setError)
+  const members = useCollection<Member>('members', 'createdAt', ready, setError)
+  const chores = useCollection<Chore>('chores', 'createdAt', ready, setError)
+  const completions = useCollection<Completion>('completions', undefined, ready, setError)
+  const rewards = useCollection<Reward>('rewards', 'createdAt', ready, setError)
+  const redemptions = useCollection<Redemption>('redemptions', undefined, ready, setError)
 
   function selectMember(id: string | null) {
     setCurrentMemberId(id)

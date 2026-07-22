@@ -3,14 +3,17 @@ import {
   collection,
   deleteDoc,
   doc,
+  getDoc,
   getDocs,
   increment,
   onSnapshot,
   orderBy,
   query,
+  setDoc,
   updateDoc,
   where,
 } from 'firebase/firestore'
+import { onAuthStateChanged, type User } from 'firebase/auth'
 import {
   createContext,
   useContext,
@@ -19,28 +22,42 @@ import {
   useState,
   type ReactNode,
 } from 'react'
-import { db, ensureSignedIn } from '../lib/firebase'
+import {
+  auth,
+  changeOwnPassword,
+  createLoginForUsername,
+  db,
+  resetParentPassword,
+  signInAsChild,
+  signInWithUsername,
+  signOutCurrent,
+} from '../lib/firebase'
 import { getCurrentPushSubscription, pushSupported, urlBase64ToUint8Array } from '../lib/push'
 import type { Chore, Completion, Member, Redemption, Reward } from '../types'
-import { awardedPoints, isCompletedOn, todayStr } from '../utils/chores'
+import { awardedPoints, isCompletedOn, snoozeFee, todayStr } from '../utils/chores'
 
 const VAPID_PUBLIC_KEY = import.meta.env.VITE_VAPID_PUBLIC_KEY as string | undefined
 
 interface AppContextValue {
-  ready: boolean
+  authReady: boolean
   members: Member[]
   chores: Chore[]
   completions: Completion[]
   rewards: Reward[]
   redemptions: Redemption[]
 
-  currentMemberId: string | null
   currentMember: Member | null
-  selectMember: (id: string | null) => void
-
-  parentUnlocked: boolean
-  unlockParent: (pin: string) => boolean
-  lockParent: () => void
+  login: (username: string, password: string) => Promise<void>
+  loginAsChild: (memberId: string) => Promise<void>
+  logout: () => Promise<void>
+  claimMember: (memberId: string, username: string, password: string) => Promise<void>
+  createMemberWithLogin: (
+    m: Omit<Member, 'id' | 'points' | 'createdAt' | 'username' | 'authUid'>,
+    username: string,
+    password: string,
+  ) => Promise<void>
+  changePassword: (newPassword: string) => Promise<void>
+  resetMemberPassword: (memberId: string, newPassword: string) => Promise<void>
 
   error: string | null
   clearError: () => void
@@ -48,8 +65,8 @@ interface AppContextValue {
   pushAvailable: boolean
   subscribeToPush: (memberId: string) => Promise<void>
   unsubscribeFromPush: () => Promise<void>
+  snoozeNotification: (key: string, minutes: number) => Promise<void>
 
-  addMember: (m: Omit<Member, 'id' | 'points' | 'createdAt'>) => Promise<void>
   updateMember: (id: string, patch: Partial<Member>) => Promise<void>
   removeMember: (id: string) => Promise<void>
 
@@ -70,8 +87,6 @@ interface AppContextValue {
 
 const AppContext = createContext<AppContextValue | null>(null)
 
-const PARENT_PIN = import.meta.env.VITE_PARENT_PIN ?? '1234'
-
 function useCollection<T>(
   name: string,
   order: string | undefined,
@@ -80,9 +95,6 @@ function useCollection<T>(
 ) {
   const [items, setItems] = useState<T[]>([])
   useEffect(() => {
-    // Wait for anonymous sign-in to finish first — starting the listener
-    // before there's an authenticated user means the very first read hits
-    // the security rules with request.auth == null and gets rejected.
     if (!enabled) return
     const q = order ? query(collection(db, name), orderBy(order)) : collection(db, name)
     const unsub = onSnapshot(q, (snap) => {
@@ -97,18 +109,15 @@ function useCollection<T>(
 }
 
 export function AppProvider({ children }: { children: ReactNode }) {
-  const [ready, setReady] = useState(false)
-  const [currentMemberId, setCurrentMemberId] = useState<string | null>(
-    () => localStorage.getItem('chore-app:currentMember'),
-  )
-  const [parentUnlocked, setParentUnlocked] = useState(false)
+  const [authReady, setAuthReady] = useState(false)
+  const [firebaseUser, setFirebaseUser] = useState<User | null>(null)
   const [error, setError] = useState<string | null>(null)
 
   function clearError() {
     setError(null)
   }
 
-  /** Runs a Firestore mutation and surfaces any failure instead of letting it fail silently. */
+  /** Runs a Firestore/Auth mutation and surfaces any failure instead of letting it fail silently. */
   async function run(action: () => Promise<unknown>) {
     try {
       await action()
@@ -118,37 +127,97 @@ export function AppProvider({ children }: { children: ReactNode }) {
   }
 
   useEffect(() => {
-    ensureSignedIn()
-      .then(() => setReady(true))
-      .catch((err) => setError(`Sign-in failed: ${err instanceof Error ? err.message : String(err)}`))
+    const unsub = onAuthStateChanged(
+      auth,
+      (user) => {
+        setFirebaseUser(user)
+        setAuthReady(true)
+      },
+      (err) => {
+        setAuthReady(true)
+        setError(`Sign-in check failed: ${err.message}`)
+      },
+    )
+    return unsub
   }, [])
 
-  const members = useCollection<Member>('members', 'createdAt', ready, setError)
-  const chores = useCollection<Chore>('chores', 'createdAt', ready, setError)
-  const completions = useCollection<Completion>('completions', undefined, ready, setError)
-  const rewards = useCollection<Reward>('rewards', 'createdAt', ready, setError)
-  const redemptions = useCollection<Redemption>('redemptions', undefined, ready, setError)
+  // Member profiles are publicly readable (see firestore.rules) so the login
+  // screen can show "who are you" before anyone signs in. Every other
+  // collection requires a real, signed-in family member.
+  const members = useCollection<Member>('members', 'createdAt', true, setError)
+  const signedIn = firebaseUser !== null
+  const chores = useCollection<Chore>('chores', 'createdAt', signedIn, setError)
+  const completions = useCollection<Completion>('completions', undefined, signedIn, setError)
+  const rewards = useCollection<Reward>('rewards', 'createdAt', signedIn, setError)
+  const redemptions = useCollection<Redemption>('redemptions', undefined, signedIn, setError)
 
-  function selectMember(id: string | null) {
-    setCurrentMemberId(id)
-    setParentUnlocked(false)
-    if (id) localStorage.setItem('chore-app:currentMember', id)
-    else localStorage.removeItem('chore-app:currentMember')
+  const currentMember = useMemo(
+    () => (firebaseUser ? (members.find((m) => m.authUid === firebaseUser.uid) ?? null) : null),
+    [members, firebaseUser],
+  )
+
+  async function login(username: string, password: string) {
+    await run(() => signInWithUsername(username, password))
   }
 
-  function unlockParent(pin: string) {
-    const ok = pin === PARENT_PIN
-    if (ok) setParentUnlocked(true)
-    return ok
+  async function loginAsChild(memberId: string) {
+    await run(() => signInAsChild(memberId))
   }
 
-  function lockParent() {
-    setParentUnlocked(false)
+  async function logout() {
+    await run(() => signOutCurrent())
   }
 
-  async function addMember(m: Omit<Member, 'id' | 'points' | 'createdAt'>) {
-    await run(() => addDoc(collection(db, 'members'), { ...m, points: 0, createdAt: Date.now() }))
+  /**
+   * Creates the login and signs in as them *before* anything else — every Firestore write
+   * that follows (accountLinks, the member doc) must be authenticated as this new user, both
+   * for the current permissive rules and the eventual role-checked ones (which resolve "who
+   * is this" via accountLinks, so it has to exist before the member doc can be updated).
+   */
+  async function createLoginAndSignIn(username: string, password: string): Promise<string> {
+    const uid = await createLoginForUsername(username, password)
+    await signInWithUsername(username, password)
+    return uid
   }
+
+  function normalizeUsername(username: string) {
+    return username.trim().toLowerCase()
+  }
+
+  async function claimMember(memberId: string, username: string, password: string) {
+    await run(async () => {
+      const uid = await createLoginAndSignIn(username, password)
+      await setDoc(doc(db, 'accountLinks', uid), { memberId, createdAt: Date.now() })
+      await updateDoc(doc(db, 'members', memberId), { username: normalizeUsername(username), authUid: uid })
+    })
+  }
+
+  async function createMemberWithLogin(
+    m: Omit<Member, 'id' | 'points' | 'createdAt' | 'username' | 'authUid'>,
+    username: string,
+    password: string,
+  ) {
+    await run(async () => {
+      const uid = await createLoginAndSignIn(username, password)
+      const ref = await addDoc(collection(db, 'members'), {
+        ...m,
+        points: 0,
+        createdAt: Date.now(),
+        username: normalizeUsername(username),
+        authUid: uid,
+      })
+      await setDoc(doc(db, 'accountLinks', uid), { memberId: ref.id, createdAt: Date.now() })
+    })
+  }
+
+  async function changePassword(newPassword: string) {
+    await run(() => changeOwnPassword(newPassword))
+  }
+
+  async function resetMemberPassword(memberId: string, newPassword: string) {
+    await run(() => resetParentPassword(memberId, newPassword))
+  }
+
   async function updateMember(id: string, patch: Partial<Member>) {
     await run(() => updateDoc(doc(db, 'members', id), patch))
   }
@@ -273,6 +342,29 @@ export function AppProvider({ children }: { children: ReactNode }) {
     })
   }
 
+  async function snoozeNotification(key: string, minutes: number) {
+    await run(async () => {
+      const ref = doc(db, 'notificationsSent', key)
+      const snap = await getDoc(ref)
+      const snoozeCount = (snap.exists() ? (snap.data().snoozeCount as number | undefined) : undefined) ?? 0
+      const newCount = snoozeCount + 1
+      const fee = snoozeFee(newCount)
+
+      await setDoc(ref, { snoozedUntil: Date.now() + minutes * 60000, snoozeCount: newCount }, { merge: true })
+
+      if (fee > 0) {
+        // Key format is `${choreId}_${dateStr}_${type}` — choreId never contains an
+        // underscore (Firestore auto-IDs are alphanumeric), so this split is safe.
+        const choreId = key.split('_')[0]
+        const chore = chores.find((c) => c.id === choreId)
+        const assignee = chore && chore.assignedTo !== 'anyone' ? members.find((m) => m.id === chore.assignedTo) : undefined
+        if (assignee) {
+          await updateDoc(doc(db, 'members', assignee.id), { points: Math.max(0, assignee.points - fee) })
+        }
+      }
+    })
+  }
+
   async function fulfillRedemption(redemption: Redemption) {
     await run(() => updateDoc(doc(db, 'redemptions', redemption.id), { approved: true }))
   }
@@ -286,30 +378,27 @@ export function AppProvider({ children }: { children: ReactNode }) {
     })
   }
 
-  const currentMember = useMemo(
-    () => members.find((m) => m.id === currentMemberId) ?? null,
-    [members, currentMemberId],
-  )
-
   const value: AppContextValue = {
-    ready,
+    authReady,
     members,
     chores,
     completions,
     rewards,
     redemptions,
-    currentMemberId,
     currentMember,
-    selectMember,
-    parentUnlocked,
-    unlockParent,
-    lockParent,
+    login,
+    loginAsChild,
+    logout,
+    claimMember,
+    createMemberWithLogin,
+    changePassword,
+    resetMemberPassword,
     error,
     clearError,
     pushAvailable: pushSupported(),
     subscribeToPush,
     unsubscribeFromPush,
-    addMember,
+    snoozeNotification,
     updateMember,
     removeMember,
     addChore,

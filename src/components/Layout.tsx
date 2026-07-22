@@ -12,7 +12,7 @@ const navItems = [
 ]
 
 export function Layout() {
-  const { currentMember, selectMember, error, clearError, completions } = useApp()
+  const { currentMember, logout, error, clearError, completions } = useApp()
   const color = currentMember ? colorFor(currentMember.color) : null
   const pendingApprovalCount =
     currentMember?.role === 'parent' ? completions.filter((c) => !c.approved).length : 0
@@ -23,7 +23,7 @@ export function Layout() {
         <h1 className="text-lg font-bold">🏡 Family Chores</h1>
         {currentMember && (
           <button
-            onClick={() => selectMember(null)}
+            onClick={() => logout()}
             className={`flex items-center gap-2 rounded-full py-1 pl-1 pr-3 text-sm font-medium ${color!.bg} ${color!.text}`}
           >
             <span className="text-lg">{currentMember.avatar}</span>

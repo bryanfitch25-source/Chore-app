@@ -1,13 +1,88 @@
 rules_version = '2';
 
-// This app is built for a single private family. Anyone who can reach your
-// Firebase project (i.e. anyone with your app's URL, since sign-in is
-// anonymous) can read/write all chore data. Keep your Firebase project
-// config private-ish and don't publicize the app URL beyond your family.
+// NEW rules — real per-person accounts, checked server-side (not just hidden
+// UI buttons). DO NOT PUBLISH THIS until every family member has claimed a
+// real login (username + password) from the app's sign-in screen. Until
+// then, keep firestore.rules.legacy published instead — publishing this
+// version early will lock out anyone who hasn't claimed their account yet,
+// since it requires an accountLinks entry to know who's asking.
+//
+// See the "Real accounts" section of the README for the migration steps.
 service cloud.firestore {
   match /databases/{database}/documents {
-    match /{document=**} {
-      allow read, write: if request.auth != null;
+
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    // Firestore rules can't run arbitrary queries, only direct-path lookups —
+    // accountLinks/{authUid} is exactly that: an O(1) way to answer "which
+    // family member is this signed-in user?".
+    function myMemberId() {
+      return get(/databases/$(database)/documents/accountLinks/$(request.auth.uid)).data.memberId;
+    }
+
+    function myRole() {
+      return get(/databases/$(database)/documents/members/$(myMemberId())).data.role;
+    }
+
+    function isParent() {
+      return signedIn() && myRole() == 'parent';
+    }
+
+    // Member profiles are readable by anyone, signed in or not — the sign-in
+    // screen needs to show "who are you" (name/avatar) before anyone has
+    // authenticated. No secrets live on these documents (passwords are
+    // handled entirely by Firebase Auth, never stored here).
+    match /members/{memberId} {
+      allow read: if true;
+      allow create: if signedIn();
+      allow update: if signedIn() && (isParent() || myMemberId() == memberId);
+      allow delete: if isParent();
+    }
+
+    match /accountLinks/{authUid} {
+      allow read: if signedIn() && request.auth.uid == authUid;
+      allow create: if signedIn() && request.auth.uid == authUid;
+      allow update, delete: if isParent();
+    }
+
+    match /chores/{choreId} {
+      allow read: if signedIn();
+      allow write: if isParent();
+    }
+
+    match /rewards/{rewardId} {
+      allow read: if signedIn();
+      allow write: if isParent();
+    }
+
+    match /completions/{completionId} {
+      allow read: if signedIn();
+      // A member can log their own completion; a parent can log for anyone
+      // (e.g. logging a chore for a child too young to have a device).
+      allow create: if signedIn() && (request.resource.data.memberId == myMemberId() || isParent());
+      allow update: if isParent(); // approving a completion
+      allow delete: if signedIn() && (resource.data.memberId == myMemberId() || isParent());
+    }
+
+    match /redemptions/{redemptionId} {
+      allow read: if signedIn();
+      allow create: if signedIn() && request.resource.data.memberId == myMemberId();
+      allow update, delete: if isParent();
+    }
+
+    match /pushSubscriptions/{subId} {
+      allow read: if signedIn() && (isParent() || resource.data.memberId == myMemberId());
+      allow create: if signedIn() && request.resource.data.memberId == myMemberId();
+      allow delete: if signedIn() && (resource.data.memberId == myMemberId() || isParent());
+    }
+
+    // Only touched by the scheduled Netlify function (which uses an admin
+    // credential and bypasses these rules entirely) and by a client snoozing
+    // a notification — nothing sensitive lives here.
+    match /notificationsSent/{key} {
+      allow read, write: if signedIn();
     }
   }
 }

@@ -7,7 +7,14 @@ export interface Member {
   avatar: string // emoji
   color: string // tailwind color name, e.g. 'indigo'
   points: number
-  pin?: string // optional PIN, parents use this to gate admin actions
+  createdAt: number
+  username?: string | null // set once this person has claimed a real login
+  authUid?: string | null // the Firebase Auth user backing their login, once claimed
+}
+
+export interface AccountLink {
+  id: string // == the Firebase Auth uid
+  memberId: string
   createdAt: number
 }
 

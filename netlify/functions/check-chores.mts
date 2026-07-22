@@ -2,6 +2,7 @@ import type { Config } from '@netlify/functions'
 import { cert, getApps, initializeApp } from 'firebase-admin/app'
 import { getFirestore, type Firestore } from 'firebase-admin/firestore'
 import webpush from 'web-push'
+import { snoozeFee } from '../../src/utils/chores'
 
 const TZ = process.env.CHORE_TIMEZONE || 'America/New_York'
 const REMINDER_LEAD_MS = 30 * 60 * 1000
@@ -101,8 +102,16 @@ async function shouldSend(db: Firestore, key: string, nowMs: number): Promise<bo
   return typeof snoozedUntil === 'number' && nowMs >= snoozedUntil
 }
 
+/** How many times this alert has been snoozed so far (0 if never) — used to preview the next fee. */
+async function getSnoozeCount(db: Firestore, key: string): Promise<number> {
+  const snap = await db.collection('notificationsSent').doc(key).get()
+  return (snap.data()?.snoozeCount as number | undefined) ?? 0
+}
+
 async function recordSent(db: Firestore, key: string): Promise<void> {
-  await db.collection('notificationsSent').doc(key).set({ sentAt: Date.now(), snoozedUntil: null })
+  // merge:true preserves snoozeCount (set client-side when someone snoozes) across re-sends —
+  // it should keep escalating for the same day's alert, not reset just because it fired again.
+  await db.collection('notificationsSent').doc(key).set({ sentAt: Date.now(), snoozedUntil: null }, { merge: true })
 }
 
 export default async (req: Request) => {
@@ -131,14 +140,14 @@ export default async (req: Request) => {
   }
   webpush.setVapidDetails(`mailto:${process.env.VAPID_SUBJECT_EMAIL || 'admin@example.com'}`, vapidPublic, vapidPrivate)
 
-  async function sendTo(memberId: string, title: string, body: string, snoozeKey?: string) {
+  async function sendTo(memberId: string, title: string, body: string, snoozeKey?: string, nextSnoozeFee?: number) {
     const subs = subscriptions.filter((s) => s.memberId === memberId)
     await Promise.all(
       subs.map(async (sub) => {
         try {
           await webpush.sendNotification(
             { endpoint: sub.endpoint, keys: sub.keys },
-            JSON.stringify({ title, body, url: '/', snoozeKey: snoozeKey ?? null }),
+            JSON.stringify({ title, body, url: '/', snoozeKey: snoozeKey ?? null, nextSnoozeFee: nextSnoozeFee ?? 0 }),
           )
         } catch (err) {
           const status = (err as { statusCode?: number }).statusCode
@@ -176,10 +185,12 @@ export default async (req: Request) => {
       // notification delays just this alert without touching the underlying chore/points.
       const overdueKey = `${chore.id}_${dateStr}_overdue`
       if (!done && nowMs >= dueAt && (await shouldSend(db, overdueKey, nowMs))) {
+        const snoozeCount = await getSnoozeCount(db, overdueKey)
+        const nextFee = snoozeFee(snoozeCount + 1)
         await recordSent(db, overdueKey)
         const assignee = members.find((m) => m.id === chore.assignedTo)
         if (!isAnyone) {
-          await sendTo(chore.assignedTo, `${chore.title} is overdue`, `This was due by ${chore.dueTime}.`, overdueKey)
+          await sendTo(chore.assignedTo, `${chore.title} is overdue`, `This was due by ${chore.dueTime}.`, overdueKey, nextFee)
         }
         const notifyParents = parents.filter((p) => p.id !== chore.assignedTo)
         await Promise.all(
@@ -191,6 +202,7 @@ export default async (req: Request) => {
                 ? `Nobody has done this yet (due by ${chore.dueTime}).`
                 : `${assignee?.name ?? 'Someone'} hasn't done this yet (due by ${chore.dueTime}).`,
               overdueKey,
+              nextFee,
             ),
           ),
         )

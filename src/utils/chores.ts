@@ -105,3 +105,12 @@ export function awardedPoints(chore: Chore, completedAt: number, dateStr: string
   const penalty = unitsLate * chore.penaltyAmount
   return Math.max(0, chore.points - penalty)
 }
+
+// The first snooze on a given overdue alert is free; each one after that
+// costs progressively more, discouraging endless nagging-delaying.
+export const SNOOZE_FEE_INCREMENT = 1
+
+/** Point cost of using Snooze for the Nth time (1-indexed) on the same alert. */
+export function snoozeFee(snoozeNumber: number): number {
+  return snoozeNumber <= 1 ? 0 : (snoozeNumber - 1) * SNOOZE_FEE_INCREMENT
+}

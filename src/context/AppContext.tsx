@@ -3,6 +3,7 @@ import {
   collection,
   deleteDoc,
   doc,
+  getDoc,
   getDocs,
   increment,
   onSnapshot,
@@ -26,12 +27,13 @@ import {
   changeOwnPassword,
   createLoginForUsername,
   db,
+  signInAsChild,
   signInWithUsername,
   signOutCurrent,
 } from '../lib/firebase'
 import { getCurrentPushSubscription, pushSupported, urlBase64ToUint8Array } from '../lib/push'
 import type { Chore, Completion, Member, Redemption, Reward } from '../types'
-import { awardedPoints, isCompletedOn, todayStr } from '../utils/chores'
+import { awardedPoints, isCompletedOn, snoozeFee, todayStr } from '../utils/chores'
 
 const VAPID_PUBLIC_KEY = import.meta.env.VITE_VAPID_PUBLIC_KEY as string | undefined
 
@@ -45,6 +47,7 @@ interface AppContextValue {
 
   currentMember: Member | null
   login: (username: string, password: string) => Promise<void>
+  loginAsChild: (memberId: string) => Promise<void>
   logout: () => Promise<void>
   claimMember: (memberId: string, username: string, password: string) => Promise<void>
   createMemberWithLogin: (
@@ -153,6 +156,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
   async function login(username: string, password: string) {
     await run(() => signInWithUsername(username, password))
+  }
+
+  async function loginAsChild(memberId: string) {
+    await run(() => signInAsChild(memberId))
   }
 
   async function logout() {
@@ -330,9 +337,26 @@ export function AppProvider({ children }: { children: ReactNode }) {
   }
 
   async function snoozeNotification(key: string, minutes: number) {
-    await run(() =>
-      setDoc(doc(db, 'notificationsSent', key), { snoozedUntil: Date.now() + minutes * 60000 }, { merge: true }),
-    )
+    await run(async () => {
+      const ref = doc(db, 'notificationsSent', key)
+      const snap = await getDoc(ref)
+      const snoozeCount = (snap.exists() ? (snap.data().snoozeCount as number | undefined) : undefined) ?? 0
+      const newCount = snoozeCount + 1
+      const fee = snoozeFee(newCount)
+
+      await setDoc(ref, { snoozedUntil: Date.now() + minutes * 60000, snoozeCount: newCount }, { merge: true })
+
+      if (fee > 0) {
+        // Key format is `${choreId}_${dateStr}_${type}` — choreId never contains an
+        // underscore (Firestore auto-IDs are alphanumeric), so this split is safe.
+        const choreId = key.split('_')[0]
+        const chore = chores.find((c) => c.id === choreId)
+        const assignee = chore && chore.assignedTo !== 'anyone' ? members.find((m) => m.id === chore.assignedTo) : undefined
+        if (assignee) {
+          await updateDoc(doc(db, 'members', assignee.id), { points: Math.max(0, assignee.points - fee) })
+        }
+      }
+    })
   }
 
   async function fulfillRedemption(redemption: Redemption) {
@@ -357,6 +381,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     redemptions,
     currentMember,
     login,
+    loginAsChild,
     logout,
     claimMember,
     createMemberWithLogin,

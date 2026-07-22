@@ -12,14 +12,16 @@ cleanupOutdatedCaches()
 precacheAndRoute(self.__WB_MANIFEST)
 
 self.addEventListener('push', (event) => {
-  let payload = { title: 'Family Chores', body: 'A chore needs attention.', url: '/', snoozeKey: null }
+  let payload = { title: 'Family Chores', body: 'A chore needs attention.', url: '/', snoozeKey: null, nextSnoozeFee: 0 }
   try {
     if (event.data) payload = { ...payload, ...event.data.json() }
   } catch {
     // fall back to the default payload above
   }
 
-  const actions = payload.snoozeKey ? [{ action: 'snooze', title: `Snooze ${SNOOZE_MINUTES} min` }] : []
+  const snoozeLabel =
+    payload.nextSnoozeFee > 0 ? `Snooze ${SNOOZE_MINUTES} min (-${payload.nextSnoozeFee} pts)` : `Snooze ${SNOOZE_MINUTES} min`
+  const actions = payload.snoozeKey ? [{ action: 'snooze', title: snoozeLabel }] : []
 
   event.waitUntil(
     self.registration.showNotification(payload.title, {

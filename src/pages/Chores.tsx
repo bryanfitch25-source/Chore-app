@@ -1,7 +1,5 @@
 import { useState } from 'react'
 import { useApp } from '../context/AppContext'
-import { PinModal } from '../components/PinModal'
-import { useAdminAction } from '../hooks/useAdminAction'
 import type { Chore, Frequency } from '../types'
 import { colorFor } from '../utils/colors'
 import { Pencil, Plus, Trash2 } from 'lucide-react'
@@ -57,8 +55,8 @@ function formatTime(hhmm: string): string {
 }
 
 export function Chores() {
-  const { chores, members, addChore, updateChore, removeChore } = useApp()
-  const { isParent, showPin, requireAuth, handlePinSuccess, handlePinClose } = useAdminAction()
+  const { chores, members, currentMember, addChore, updateChore, removeChore } = useApp()
+  const isParent = currentMember?.role === 'parent'
   const [editing, setEditing] = useState<Chore | null | 'new'>(null)
   const [form, setForm] = useState<FormState>(emptyForm)
 
@@ -112,10 +110,8 @@ export function Chores() {
     const wasNew = editing === 'new'
     const editingId = editing !== 'new' && editing ? editing.id : null
 
-    requireAuth(() => {
-      if (wasNew) addChore(payload)
-      else if (editingId) updateChore(editingId, payload)
-    })
+    if (wasNew) addChore(payload)
+    else if (editingId) updateChore(editingId, payload)
     setEditing(null)
   }
 
@@ -180,7 +176,7 @@ export function Chores() {
                     <Pencil size={16} />
                   </button>
                   <button
-                    onClick={() => requireAuth(() => removeChore(chore.id))}
+                    onClick={() => removeChore(chore.id)}
                     className="rounded-full p-2 text-slate-400 hover:text-rose-600"
                   >
                     <Trash2 size={16} />
@@ -192,8 +188,6 @@ export function Chores() {
         })}
         {chores.length === 0 && <p className="text-sm text-slate-400">No chores yet. Add one!</p>}
       </div>
-
-      {showPin && <PinModal onClose={handlePinClose} onSuccess={handlePinSuccess} />}
 
       {editing && (
         <div className="fixed inset-0 z-40 flex items-end justify-center bg-black/40 sm:items-center">

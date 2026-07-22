@@ -6,16 +6,20 @@ rewards for your family. Built with React, Vite, Tailwind CSS, and Firebase
 
 ## Features
 
-- Profile picker for each family member (no passwords needed for kids)
+- Real per-person accounts (username + password) — signing in as a specific
+  family member is enforced by Firestore's security rules on the server, not
+  just a hidden button in the UI
 - Daily / weekly / one-off recurring chores, assignable to a person or "anyone"
 - Points per chore, optional parent-approval before points are awarded
 - Optional due time per chore with an automatic late penalty (points docked
-  per hour/day late, floored at 0)
+  per hour/day late, floored at 0), set when the chore is created
 - Push notifications: a reminder 30 minutes before a chore is due, and an
-  overdue alert (to the assignee, plus parents) if it's still not done
+  overdue alert (to the assignee, plus parents) if it's still not done — with
+  a Snooze action right on the notification
+- Daily chores reset automatically at local midnight, even in an already-open
+  tab
 - Rewards store — kids redeem points for rewards, parents fulfill them
 - Leaderboard, streaks, and recent-activity history
-- Parent PIN gate for managing chores, rewards, and family members
 - Installable as a PWA (works like a native app on phones/tablets), syncs
   live across every device via Firestore
 - Dark mode support
@@ -32,18 +36,51 @@ npm install
 
 1. Go to https://console.firebase.google.com and create a new project (the
    free "Spark" plan is all you need).
-2. In **Build → Authentication → Sign-in method**, enable the **Anonymous**
-   provider. (This is how each family member's browser gets identified —
-   there are no email/password accounts to manage.)
+2. In **Build → Authentication → Sign-in method**, enable the
+   **Email/Password** provider. (Each family member gets a real account —
+   kids without an email address still get one under the hood, see "Real
+   accounts" below.)
 3. In **Build → Firestore Database**, click **Create database** and start in
    **production mode** (the security rules below lock it down).
 4. In **Project settings → General**, scroll to "Your apps", click the web
    icon (`</>`) to register a new web app, and copy the `firebaseConfig`
    values.
-5. Deploy the security rules in `firestore.rules` — easiest way is to paste
-   the contents of that file into **Firestore Database → Rules** in the
-   console and click **Publish**. (Or install the Firebase CLI and run
-   `firebase deploy --only firestore:rules`.)
+5. Deploy the security rules — paste the contents of **`firestore.rules.legacy`**
+   (not `firestore.rules` yet — see "Real accounts" below for why) into
+   **Firestore Database → Rules** in the console and click **Publish**.
+
+### Real accounts & migrating existing data
+
+Each family member signs in with their own username + password instead of
+just tapping an avatar. Kids don't need a real email address — usernames get
+mapped to a private, non-real email behind the scenes so it still works as a
+genuine Firebase account.
+
+**If you already have family members/chores/points in Firestore** (from
+before this update), nothing is deleted or reset. Each existing person gets a
+one-time "claim your account" step:
+
+1. Keep `firestore.rules.legacy` published in Firebase for now (see step 5
+   above) — the stricter rules require every member to already have a login,
+   so publishing them too early would lock everyone out.
+2. Open the app. Existing members who haven't claimed a login yet show
+   "Set up login" instead of a points total — tap them, pick a username and
+   password. This attaches the login to their *existing* record, so their
+   points and history carry over untouched.
+3. Repeat for every family member.
+4. Once everyone's claimed, open Firebase console → **Firestore Database →
+   Rules**, replace the contents with **`firestore.rules`** (the real,
+   role-aware version — not `.legacy`), and click **Publish**. From this
+   point on, permissions are enforced by the server, not just hidden buttons.
+
+New family members (added after this point) set up their login at the same
+time they're created — there's no separate claim step for them.
+
+**Current limitation:** there's no self-service "forgot password" (the login
+emails aren't real, so Firebase can't send a reset email) and no
+parent-initiated reset built in yet. If someone forgets their password, the
+only fix today is not a built-in feature — treat passwords as something to
+write down somewhere safe, especially for younger kids.
 
 ### Push notifications setup (optional)
 
@@ -88,7 +125,7 @@ device+browser, not the family member's profile.
 ### Configure environment variables
 
 Copy `.env.example` to `.env` and fill in the Firebase config values from
-step above, plus a PIN your kids don't know:
+step above:
 
 ```bash
 cp .env.example .env
@@ -101,7 +138,6 @@ VITE_FIREBASE_PROJECT_ID=...
 VITE_FIREBASE_STORAGE_BUCKET=...
 VITE_FIREBASE_MESSAGING_SENDER_ID=...
 VITE_FIREBASE_APP_ID=...
-VITE_PARENT_PIN=1234
 
 # Optional — only needed if you want push notifications, see above
 VITE_VAPID_PUBLIC_KEY=...
@@ -111,10 +147,11 @@ CHORE_TIMEZONE=...
 FIREBASE_SERVICE_ACCOUNT_BASE64=...
 ```
 
-> The parent PIN only gates the UI (hiding edit/delete buttons from kids) —
-> it isn't a real access-control boundary. Since anyone with your app's URL
-> can sign in anonymously and read/write data, don't share the link outside
-> your family.
+> While `firestore.rules.legacy` is still published (i.e. before everyone's
+> claimed their account, see above), anyone with your app's URL can sign in
+> and read/write everything — the same as before this update. Publishing the
+> real `firestore.rules` once migration is done is what actually locks
+> things down per-person; don't skip that step.
 
 ## 2. Run locally
 
@@ -122,9 +159,9 @@ FIREBASE_SERVICE_ACCOUNT_BASE64=...
 npm run dev
 ```
 
-Open the printed local URL, add your family members (Mom, Dad, and your
-12-year-old), then add some chores and rewards from the parent PIN-gated
-screens.
+Open the printed local URL. The sign-in screen shows "+ Add a family member"
+to create your first login (or, if you're migrating existing data, tap an
+existing member's "Set up login" — see "Real accounts" above).
 
 ## 3. Deploy for free (Netlify)
 
@@ -144,22 +181,25 @@ screens.
 
 ```
 src/
-  lib/firebase.ts          Firebase init + anonymous sign-in
+  lib/firebase.ts          Firebase init + username/password auth helpers
   lib/push.ts               Web Push subscribe/helpers (client side)
   context/AppContext.tsx    Live Firestore data + all read/write actions
   utils/chores.ts           Recurrence, streak, points, due-time/penalty calculations
+  pages/Login.tsx           Sign-in / claim-account / add-member screen
   pages/                    Dashboard, Chores, Rewards, Leaderboard, Settings
-  components/               Shared UI (nav layout, chore card, PIN modal)
+  components/               Shared UI (nav layout, chore card)
   sw.ts                     Custom service worker (precaching + push notifications)
 netlify/functions/
   check-chores.mts          Scheduled function (every 15 min): sends due-soon/overdue push alerts
+firestore.rules             Role-aware rules — publish once migration is complete
+firestore.rules.legacy      The original permissive rules — publish during migration
 ```
 
 ## Tech stack (all free tiers)
 
 - [Vite](https://vite.dev) + React + TypeScript
 - [Tailwind CSS v4](https://tailwindcss.com)
-- [Firebase](https://firebase.google.com) (Firestore + Anonymous Auth, Spark
+- [Firebase](https://firebase.google.com) (Firestore + Email/Password Auth, Spark
   free plan)
 - [Netlify](https://netlify.com) free tier for hosting, plus a free Scheduled
   Function for push notifications

@@ -1,5 +1,12 @@
-import { initializeApp, type FirebaseApp } from 'firebase/app'
-import { getAuth, signInAnonymously, onAuthStateChanged, type Auth } from 'firebase/auth'
+import { initializeApp, deleteApp, type FirebaseApp } from 'firebase/app'
+import {
+  createUserWithEmailAndPassword,
+  getAuth,
+  signInWithEmailAndPassword,
+  signOut,
+  updatePassword,
+  type Auth,
+} from 'firebase/auth'
 import { getFirestore, type Firestore } from 'firebase/firestore'
 
 const firebaseConfig = {
@@ -31,19 +38,45 @@ if (isFirebaseConfigured) {
 
 export { app, auth, db }
 
-export function ensureSignedIn(): Promise<void> {
-  return new Promise((resolve, reject) => {
-    const unsubscribe = onAuthStateChanged(
-      auth,
-      (user) => {
-        unsubscribe()
-        if (user) {
-          resolve()
-        } else {
-          signInAnonymously(auth).then(() => resolve(), reject)
-        }
-      },
-      reject,
-    )
-  })
+// Usernames aren't real email addresses, but Firebase's email/password
+// provider needs something email-shaped. This domain is never actually
+// used to send mail — it's just a stable, private namespace for accounts.
+const USERNAME_DOMAIN = 'family.chores-app.local'
+
+export function emailForUsername(username: string): string {
+  const normalized = username.trim().toLowerCase().replace(/[^a-z0-9._-]/g, '')
+  return `${normalized}@${USERNAME_DOMAIN}`
 }
+
+export function signInWithUsername(username: string, password: string) {
+  return signInWithEmailAndPassword(auth, emailForUsername(username), password)
+}
+
+export function signOutCurrent() {
+  return signOut(auth)
+}
+
+export function changeOwnPassword(newPassword: string) {
+  if (!auth.currentUser) return Promise.reject(new Error('Not signed in'))
+  return updatePassword(auth.currentUser, newPassword)
+}
+
+/**
+ * Creates a brand-new login for `username`/`password` without disturbing the
+ * currently signed-in user. Firebase's client SDK only supports one active
+ * session per app instance, and createUserWithEmailAndPassword immediately
+ * signs in as the new user — so account creation runs on a throwaway
+ * secondary app instance, then that instance is torn down, leaving the
+ * caller's own session untouched.
+ */
+export async function createLoginForUsername(username: string, password: string): Promise<string> {
+  const secondaryApp = initializeApp(firebaseConfig, `secondary-${Date.now()}`)
+  try {
+    const secondaryAuth = getAuth(secondaryApp)
+    const credential = await createUserWithEmailAndPassword(secondaryAuth, emailForUsername(username), password)
+    return credential.user.uid
+  } finally {
+    await deleteApp(secondaryApp)
+  }
+}
+

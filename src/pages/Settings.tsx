@@ -1,10 +1,8 @@
 import { useEffect, useState } from 'react'
 import { useApp } from '../context/AppContext'
-import { PinModal } from '../components/PinModal'
-import { useAdminAction } from '../hooks/useAdminAction'
 import { getCurrentPushSubscription } from '../lib/push'
 import { colorFor, COLOR_OPTIONS } from '../utils/colors'
-import { Bell, BellOff, Pencil, Plus, Trash2 } from 'lucide-react'
+import { Bell, BellOff, Pencil, Trash2 } from 'lucide-react'
 import type { Member } from '../types'
 
 const AVATAR_OPTIONS = ['🧑', '👦', '👧', '👩', '🧔', '👨', '🧓', '🐶', '🐱', '🦸']
@@ -53,16 +51,80 @@ function NotificationToggle() {
   )
 }
 
-export function Settings() {
-  const { members, addMember, updateMember, removeMember, selectMember } = useApp()
-  const { showPin, requireAuth, handlePinSuccess, handlePinClose } = useAdminAction()
-  const [editing, setEditing] = useState<'new' | Member | null>(null)
-  const [form, setForm] = useState<FormState>({ name: '', role: 'child', avatar: AVATAR_OPTIONS[0], color: COLOR_OPTIONS[0] })
+function ChangePassword() {
+  const { changePassword } = useApp()
+  const [open, setOpen] = useState(false)
+  const [password, setPassword] = useState('')
+  const [confirm, setConfirm] = useState('')
+  const [localError, setLocalError] = useState('')
+  const [done, setDone] = useState(false)
 
-  function startNew() {
-    setForm({ name: '', role: 'child', avatar: AVATAR_OPTIONS[0], color: COLOR_OPTIONS[0] })
-    setEditing('new')
+  async function submit(e: React.FormEvent) {
+    e.preventDefault()
+    setLocalError('')
+    if (password.length < 6) return setLocalError('Password needs to be at least 6 characters.')
+    if (password !== confirm) return setLocalError("Passwords don't match.")
+    await changePassword(password)
+    setDone(true)
+    setPassword('')
+    setConfirm('')
+    setTimeout(() => {
+      setOpen(false)
+      setDone(false)
+    }, 1200)
   }
+
+  if (!open) {
+    return (
+      <button
+        onClick={() => setOpen(true)}
+        className="w-full rounded-lg border border-slate-300 py-2 text-sm dark:border-slate-700"
+      >
+        Change my password
+      </button>
+    )
+  }
+
+  return (
+    <form onSubmit={submit} className="space-y-2 rounded-xl border border-slate-200 p-3 dark:border-slate-800">
+      <p className="text-sm font-medium">Change my password</p>
+      <input
+        type="password"
+        placeholder="New password (6+ characters)"
+        value={password}
+        onChange={(e) => setPassword(e.target.value)}
+        className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-900"
+      />
+      <input
+        type="password"
+        placeholder="Confirm new password"
+        value={confirm}
+        onChange={(e) => setConfirm(e.target.value)}
+        className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-900"
+      />
+      {localError && <p className="text-sm text-rose-500">{localError}</p>}
+      {done && <p className="text-sm text-emerald-600">Password updated.</p>}
+      <div className="flex gap-2">
+        <button
+          type="button"
+          onClick={() => setOpen(false)}
+          className="flex-1 rounded-lg border border-slate-300 py-2 text-sm dark:border-slate-700"
+        >
+          Cancel
+        </button>
+        <button type="submit" className="flex-1 rounded-lg bg-indigo-600 py-2 text-sm text-white">
+          Save
+        </button>
+      </div>
+    </form>
+  )
+}
+
+export function Settings() {
+  const { members, currentMember, updateMember, removeMember, logout } = useApp()
+  const isParent = currentMember?.role === 'parent'
+  const [editing, setEditing] = useState<Member | null>(null)
+  const [form, setForm] = useState<FormState>({ name: '', role: 'child', avatar: AVATAR_OPTIONS[0], color: COLOR_OPTIONS[0] })
 
   function startEdit(m: Member) {
     setForm({ name: m.name, role: m.role, avatar: m.avatar, color: m.color })
@@ -71,26 +133,19 @@ export function Settings() {
 
   function submit(e: React.FormEvent) {
     e.preventDefault()
-    if (!form.name.trim()) return
-    const wasNew = editing === 'new'
-    const editingId = editing !== 'new' && editing ? editing.id : null
-    const payload = { name: form.name.trim(), role: form.role, avatar: form.avatar, color: form.color }
-
-    requireAuth(() => {
-      if (wasNew) addMember(payload)
-      else if (editingId) updateMember(editingId, payload)
-    })
+    if (!form.name.trim() || !editing) return
+    updateMember(editing.id, { name: form.name.trim(), role: form.role, avatar: form.avatar, color: form.color })
     setEditing(null)
   }
 
   return (
     <div className="space-y-4 py-4">
-      <div className="flex items-center justify-between">
-        <h2 className="text-lg font-semibold">Family</h2>
-        <button onClick={startNew} className="flex items-center gap-1 rounded-full bg-indigo-600 px-3 py-1.5 text-sm text-white">
-          <Plus size={16} /> Add
-        </button>
-      </div>
+      <h2 className="text-lg font-semibold">Family</h2>
+
+      <p className="text-xs text-slate-500">
+        New family members are added from the sign-in screen (log out, then "+ Add a family member") so their login
+        gets set up at the same time.
+      </p>
 
       <div className="space-y-2">
         {members.map((m) => {
@@ -101,35 +156,36 @@ export function Settings() {
               <div className="min-w-0 flex-1">
                 <p className="font-medium">{m.name}</p>
                 <p className="text-xs capitalize text-slate-500">
-                  {m.role} · {m.points} pts
+                  {m.role} · {m.points} pts{!m.username ? ' · login not set up yet' : ''}
                 </p>
               </div>
-              <div className="flex gap-1">
-                <button onClick={() => startEdit(m)} className="rounded-full p-2 text-slate-400 hover:text-indigo-600">
-                  <Pencil size={16} />
-                </button>
-                <button
-                  onClick={() => requireAuth(() => removeMember(m.id))}
-                  className="rounded-full p-2 text-slate-400 hover:text-rose-600"
-                >
-                  <Trash2 size={16} />
-                </button>
-              </div>
+              {isParent && (
+                <div className="flex gap-1">
+                  <button onClick={() => startEdit(m)} className="rounded-full p-2 text-slate-400 hover:text-indigo-600">
+                    <Pencil size={16} />
+                  </button>
+                  <button
+                    onClick={() => removeMember(m.id)}
+                    className="rounded-full p-2 text-slate-400 hover:text-rose-600"
+                  >
+                    <Trash2 size={16} />
+                  </button>
+                </div>
+              )}
             </div>
           )
         })}
       </div>
 
       <NotificationToggle />
+      <ChangePassword />
 
       <button
-        onClick={() => selectMember(null)}
+        onClick={() => logout()}
         className="w-full rounded-lg border border-slate-300 py-2 text-sm dark:border-slate-700"
       >
-        Switch profile
+        Log out
       </button>
-
-      {showPin && <PinModal onClose={handlePinClose} onSuccess={handlePinSuccess} />}
 
       {editing && (
         <div className="fixed inset-0 z-40 flex items-end justify-center bg-black/40 sm:items-center">
@@ -137,7 +193,7 @@ export function Settings() {
             onSubmit={submit}
             className="w-full max-w-sm space-y-3 rounded-t-2xl bg-white p-5 shadow-xl sm:rounded-2xl dark:bg-slate-900"
           >
-            <h3 className="text-lg font-semibold">{editing === 'new' ? 'Add family member' : 'Edit member'}</h3>
+            <h3 className="text-lg font-semibold">Edit member</h3>
             <input
               placeholder="Name"
               value={form.name}

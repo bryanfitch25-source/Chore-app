@@ -1,7 +1,5 @@
 import { useState } from 'react'
 import { useApp } from '../context/AppContext'
-import { PinModal } from '../components/PinModal'
-import { useAdminAction } from '../hooks/useAdminAction'
 import { Gift, Pencil, Plus, Trash2, Check, X } from 'lucide-react'
 
 export function Rewards() {
@@ -17,7 +15,7 @@ export function Rewards() {
     fulfillRedemption,
     cancelRedemption,
   } = useApp()
-  const { isParent, showPin, requireAuth, handlePinSuccess, handlePinClose } = useAdminAction()
+  const isParent = currentMember?.role === 'parent'
 
   const [editing, setEditing] = useState<null | 'new' | { id: string; title: string; description: string; cost: number }>(null)
 
@@ -34,10 +32,8 @@ export function Rewards() {
     const editingId = editing !== 'new' && editing ? editing.id : null
     const payload = { title: form.title, description: form.description || null, cost: form.cost }
 
-    requireAuth(() => {
-      if (wasNew) addReward({ ...payload, active: true })
-      else if (editingId) updateReward(editingId, payload)
-    })
+    if (wasNew) addReward({ ...payload, active: true })
+    else if (editingId) updateReward(editingId, payload)
     setEditing(null)
   }
 
@@ -87,7 +83,7 @@ export function Rewards() {
                   <Pencil size={14} />
                 </button>
                 <button
-                  onClick={() => requireAuth(() => removeReward(reward.id))}
+                  onClick={() => removeReward(reward.id)}
                   className="rounded-full p-1.5 text-slate-400 hover:text-rose-600"
                 >
                   <Trash2 size={14} />
@@ -114,13 +110,13 @@ export function Rewards() {
                 {isParent && (
                   <div className="flex gap-1">
                     <button
-                      onClick={() => requireAuth(() => fulfillRedemption(r))}
+                      onClick={() => fulfillRedemption(r)}
                       className="rounded-full bg-emerald-500 p-1.5 text-white"
                     >
                       <Check size={14} />
                     </button>
                     <button
-                      onClick={() => requireAuth(() => cancelRedemption(r))}
+                      onClick={() => cancelRedemption(r)}
                       className="rounded-full bg-rose-500 p-1.5 text-white"
                     >
                       <X size={14} />
@@ -132,8 +128,6 @@ export function Rewards() {
           })}
         </div>
       )}
-
-      {showPin && <PinModal onClose={handlePinClose} onSuccess={handlePinSuccess} />}
 
       {editing && (
         <RewardForm

@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { useApp } from '../context/AppContext'
 import { getCurrentPushSubscription } from '../lib/push'
 import { colorFor, COLOR_OPTIONS } from '../utils/colors'
-import { Bell, BellOff, Pencil, Trash2 } from 'lucide-react'
+import { Bell, BellOff, KeyRound, Pencil, Trash2 } from 'lucide-react'
 import type { Member } from '../types'
 
 const AVATAR_OPTIONS = ['🧑', '👦', '👧', '👩', '🧔', '👨', '🧓', '🐶', '🐱', '🦸']
@@ -120,10 +120,78 @@ function ChangePassword() {
   )
 }
 
+// A parent resetting another parent's forgotten password. Kids never appear
+// here (their accounts are passwordless), and your own password is changed
+// through "Change my password" instead since you're already signed in.
+function ResetPasswordModal({ member, onClose }: { member: Member; onClose: () => void }) {
+  const { resetMemberPassword } = useApp()
+  const [password, setPassword] = useState('')
+  const [confirm, setConfirm] = useState('')
+  const [localError, setLocalError] = useState('')
+  const [busy, setBusy] = useState(false)
+
+  async function submit(e: React.FormEvent) {
+    e.preventDefault()
+    setLocalError('')
+    if (password.length < 6) return setLocalError('Password needs to be at least 6 characters.')
+    if (password !== confirm) return setLocalError("Passwords don't match.")
+    setBusy(true)
+    try {
+      await resetMemberPassword(member.id, password)
+      onClose()
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <div className="fixed inset-0 z-40 flex items-end justify-center bg-black/40 sm:items-center">
+      <form
+        onSubmit={submit}
+        className="w-full max-w-sm space-y-3 rounded-t-2xl bg-white p-5 shadow-xl sm:rounded-2xl dark:bg-slate-900"
+      >
+        <h3 className="text-lg font-semibold">Reset {member.name}'s password</h3>
+        <p className="text-xs text-slate-500">
+          They'll sign in with the new password from now on, and any device still signed in with the old one gets
+          logged out.
+        </p>
+        <input
+          type="password"
+          placeholder="New password (6+ characters)"
+          value={password}
+          onChange={(e) => setPassword(e.target.value)}
+          className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-900"
+        />
+        <input
+          type="password"
+          placeholder="Confirm new password"
+          value={confirm}
+          onChange={(e) => setConfirm(e.target.value)}
+          className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-900"
+        />
+        {localError && <p className="text-sm text-rose-500">{localError}</p>}
+        <div className="flex gap-2 pt-2">
+          <button
+            type="button"
+            onClick={onClose}
+            className="flex-1 rounded-lg border border-slate-300 py-2 text-sm dark:border-slate-700"
+          >
+            Cancel
+          </button>
+          <button type="submit" disabled={busy} className="flex-1 rounded-lg bg-indigo-600 py-2 text-sm text-white disabled:opacity-60">
+            {busy ? 'Saving…' : 'Reset password'}
+          </button>
+        </div>
+      </form>
+    </div>
+  )
+}
+
 export function Settings() {
   const { members, currentMember, updateMember, removeMember, logout } = useApp()
   const isParent = currentMember?.role === 'parent'
   const [editing, setEditing] = useState<Member | null>(null)
+  const [resetting, setResetting] = useState<Member | null>(null)
   const [form, setForm] = useState<FormState>({ name: '', role: 'child', avatar: AVATAR_OPTIONS[0], color: COLOR_OPTIONS[0] })
 
   function startEdit(m: Member) {
@@ -161,6 +229,15 @@ export function Settings() {
               </div>
               {isParent && (
                 <div className="flex gap-1">
+                  {m.role === 'parent' && m.username && m.id !== currentMember?.id && (
+                    <button
+                      onClick={() => setResetting(m)}
+                      title={`Reset ${m.name}'s password`}
+                      className="rounded-full p-2 text-slate-400 hover:text-indigo-600"
+                    >
+                      <KeyRound size={16} />
+                    </button>
+                  )}
                   <button onClick={() => startEdit(m)} className="rounded-full p-2 text-slate-400 hover:text-indigo-600">
                     <Pencil size={16} />
                   </button>
@@ -186,6 +263,8 @@ export function Settings() {
       >
         Log out
       </button>
+
+      {resetting && <ResetPasswordModal member={resetting} onClose={() => setResetting(null)} />}
 
       {editing && (
         <div className="fixed inset-0 z-40 flex items-end justify-center bg-black/40 sm:items-center">

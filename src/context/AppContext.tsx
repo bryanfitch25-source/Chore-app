@@ -27,6 +27,7 @@ import {
   changeOwnPassword,
   createLoginForUsername,
   db,
+  resetParentPassword,
   signInAsChild,
   signInWithUsername,
   signOutCurrent,
@@ -56,6 +57,7 @@ interface AppContextValue {
     password: string,
   ) => Promise<void>
   changePassword: (newPassword: string) => Promise<void>
+  resetMemberPassword: (memberId: string, newPassword: string) => Promise<void>
 
   error: string | null
   clearError: () => void
@@ -210,6 +212,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
   async function changePassword(newPassword: string) {
     await run(() => changeOwnPassword(newPassword))
+  }
+
+  async function resetMemberPassword(memberId: string, newPassword: string) {
+    await run(() => resetParentPassword(memberId, newPassword))
   }
 
   async function updateMember(id: string, patch: Partial<Member>) {
@@ -386,6 +392,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     claimMember,
     createMemberWithLogin,
     changePassword,
+    resetMemberPassword,
     error,
     clearError,
     pushAvailable: pushSupported(),

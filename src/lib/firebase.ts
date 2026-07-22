@@ -81,6 +81,26 @@ export function randomInternalUsername(): string {
   return `child-${crypto.randomUUID()}`
 }
 
+/**
+ * Sets a new password on another parent's account — the "I forgot my
+ * password" recovery path. The server function verifies the caller's ID
+ * token and checks both caller and target are parents; see
+ * netlify/functions/reset-password.mts for the actual rules.
+ */
+export async function resetParentPassword(memberId: string, newPassword: string) {
+  if (!auth.currentUser) throw new Error('Not signed in')
+  const idToken = await auth.currentUser.getIdToken()
+  const res = await fetch('/api/reset-password', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${idToken}` },
+    body: JSON.stringify({ memberId, newPassword }),
+  })
+  if (!res.ok) {
+    const body = (await res.json().catch(() => null)) as { error?: string } | null
+    throw new Error(body?.error || 'Could not reset the password.')
+  }
+}
+
 export function signOutCurrent() {
   return signOut(auth)
 }

@@ -76,11 +76,25 @@ one-time "claim your account" step:
 New family members (added after this point) set up their login at the same
 time they're created — there's no separate claim step for them.
 
-**Current limitation:** there's no self-service "forgot password" (the login
-emails aren't real, so Firebase can't send a reset email) and no
-parent-initiated reset built in yet. If someone forgets their password, the
-only fix today is not a built-in feature — treat passwords as something to
-write down somewhere safe, especially for younger kids.
+**Forgot a password?** The login emails aren't real, so Firebase can't send
+a reset email — instead, any signed-in parent can reset the *other* parent's
+password from **Settings** (the key icon next to their name). The new
+password takes effect immediately and signs that account out everywhere
+else. Kid accounts don't have passwords at all, so there's nothing to
+forget.
+
+If **both** parents are locked out at the same time, the last resort is to
+put one parent back into the "claim your account" state from the Firebase
+console (their points and history are untouched by this):
+
+1. **Authentication → Users**: delete that parent's user (the one whose
+   email is `their-username@family.chores-app.local`).
+2. **Firestore Database → Data**: delete the `accountLinks` document whose
+   ID matches the deleted user's UID, then open that parent's document in
+   `members` and delete its `username` and `authUid` fields.
+3. Reload the app — that parent shows "Set up login" again. Claim it with a
+   fresh username and password, then reset the other parent's password from
+   Settings as usual.
 
 ### Push notifications setup (optional)
 
@@ -102,8 +116,12 @@ running on a schedule, not by the browser alone:
 2. **Generate a Firebase service account** so the scheduled function can read
    your chores (separate from the app's regular Firebase config): Firebase
    console → gear icon → **Project settings → Service accounts** → **Generate
-   new private key**. This downloads a JSON file — keep it private. Base64
-   encode it and put the result in `FIREBASE_SERVICE_ACCOUNT_BASE64`:
+   new private key**. This downloads a JSON file — keep it private. Note that
+   this one env var is *not* only for push: passwordless kid sign-in and the
+   parent password-reset feature run through small server functions that need
+   it too, so set `FIREBASE_SERVICE_ACCOUNT_BASE64` even if you skip the rest
+   of this section. Base64 encode the JSON and put the result in
+   `FIREBASE_SERVICE_ACCOUNT_BASE64`:
    ```bash
    base64 -i service-account.json | tr -d '\n'
    ```
